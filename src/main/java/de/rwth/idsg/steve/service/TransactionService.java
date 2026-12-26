@@ -24,6 +24,7 @@ import de.rwth.idsg.steve.repository.TransactionRepository;
 import de.rwth.idsg.steve.repository.dto.Transaction;
 import de.rwth.idsg.steve.repository.dto.TransactionDetails;
 import de.rwth.idsg.steve.repository.dto.UpdateTransactionParams;
+import de.rwth.idsg.steve.service.energy.TransactionEnergyService;
 import de.rwth.idsg.steve.utils.TransactionStopServiceHelper;
 import de.rwth.idsg.steve.web.dto.TransactionQueryForm;
 import jooq.steve.db.enums.TransactionStopEventActor;
@@ -58,6 +59,7 @@ public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final OcppServerRepository ocppServerRepository;
+    private final TransactionEnergyService transactionEnergyService;
 
     private final CsvMapper csvMapper = CsvMapper.builder().findAndAddModules().build();
     private final CsvSchema schema = csvMapper.schemaFor(TransactionDetails.MeterValues.class)
@@ -144,6 +146,8 @@ public class TransactionService {
                                                                       .eventActor(TransactionStopEventActor.manual)
                                                                       .eventTimestamp(DateTime.now())
                                                                       .build());
+
+        transactionEnergyService.recalculate(thisTx.getId());
     }
 
     private static TerminationValues findNeededValues(TransactionDetails thisTxDetails) {
