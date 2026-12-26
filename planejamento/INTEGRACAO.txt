@@ -1,0 +1,378 @@
+================================================================================
+ INTEGRAÇÃO ENTRE OS GRUPOS B, C E D
+================================================================================
+ Leitura obrigatória junto com AGENTS.md. Qualquer mudança de contrato descrita
+ aqui exige PR que atualize este arquivo, aprovado pelos grupos afetados.
+
+ Grupos:
+   B - Núcleo OCPP, Carregadores e Tempo Real         (planejamento/GRUPO_B.txt)
+   C - Negócio, Identidade e Segurança de Acesso      (planejamento/GRUPO_C.txt)
+   D - Experiência, APIs e Entrega (build/CI/infra)   (planejamento/GRUPO_D.txt)
+
+--------------------------------------------------------------------------------
+ 1. PRINCÍPIOS
+--------------------------------------------------------------------------------
+ 1. Contrato primeiro: interfaces, eventos e DTOs são acordados e publicados
+    (com stub) antes da implementação. Ninguém espera outro grupo para começar.
+ 2. Um dono por arquivo/tabela (AGENTS.md, seção 8, e seção 3 abaixo). Tocar no
+    que é de outro grupo só com a aprovação desse grupo no PR.
+ 3. Integração por serviço ou evento, nunca pelo repositório/tabela de outro
+    grupo. Exceção: consultas somente leitura do D em report/.
+ 4. Evolução compatível: adicionar é livre; remover/renomear exige depreciação
+    por pelo menos uma onda e acordo dos consumidores.
+ 5. Uma tarefa tem um único dono. Quando um tema atravessa grupos (ex.:
+    multi-tenancy), ele é dividido em tarefas distintas com escopos sem
+    sobreposição (C-09 núcleo, B-19 camada OCPP, D-18 camada web).
+
+--------------------------------------------------------------------------------
+ 2. MATRIZ DE DEPENDÊNCIAS ENTRE GRUPOS
+--------------------------------------------------------------------------------
+ Formato: tarefa consumidora  <-  tarefa fornecedora  (o que é entregue)
+
+ Etapa 1
+  B-09  <- D-05  proxy/TLS no ambiente de homologação
+  B-10  <- D-02  pom.xml estabilizado (dependências do Actuator/Micrometer)
+  B-11  <- D-02, D-03  build sem banco externo e job no CI
+  B-04  <- C-01  identidade do usuário que dispara o comando (opcional; usar
+                 "sistema" até a C-01)
+  C-03  <- D-01  variáveis de ambiente/segredos definidos
+  C-05  <- B-06  evento OcppTransactionFinalized (stub na semana 1, real na
+                 onda 1.2, depois de B-02, B-03 e B-05)
+  C-06  <- B-06  fachada RemoteChargingCommands
+  C-07  <- D-01  secret manager para as credenciais do gateway
+  D-06  <- C-01  papéis e regras de acesso (stub até a C-01)
+  D-06  <- C-04, C-05, C-06, C-07  serviços de locais, tarifas, conta e pagamento
+  D-06  <- B-06  ChargePointStatusQuery e RemoteChargingCommands
+  D-07  <- C-01, C-04, C-05, C-06, C-07, C-08  serviços das telas novas
+  D-08  <- D-06, C-02, C-06, C-07, B-01  API, identidade do motorista, bancada
+  D-09  <- B-02, C-05  energia persistida e cobranças
+  D-10  <- C-05, C-07  ChargeQueryService (dados do recibo)
+ Etapa 2
+  B-12  <- C-04  locais com potência contratada (LocationService)
+  B-18  <- C-12  prazos legais de retenção
+  B-19  <- C-09  TenantContext
+  C-10  <- B-04  histórico de comandos OCPP (referência)
+  C-14  -> D-13  (C fornece FleetService; D faz as telas)
+  C-19  <- B-06, D-06
+  D-12  <- D-06, C-01, C-09
+  D-13  <- B-16, C-13, C-14
+  D-14  <- B-07   eventos de status/disponibilidade
+  D-15  <- B-06, C-07
+  D-16  <- B-07   eventos de alerta
+  D-17  <- B-07, C-12
+  D-18  <- C-09
+ Etapa 3
+  B-20  <- D-19   Redis/Kafka e balanceador com afinidade
+  C-21  <- B-12   interface SiteLimitProvider
+  D-19  <- B-18
+  D-25  <- B-07
+
+--------------------------------------------------------------------------------
+ 3. ARQUIVOS E MÓDULOS COMPARTILHADOS (dono e regra)
+--------------------------------------------------------------------------------
+ Arquivo / módulo                         Dono  Regra para os outros grupos
+ ---------------------------------------  ----  ---------------------------------
+ pom.xml                                  D     Congelado até a D-02. Depois:
+                                                PR com a dependência + justificativa
+                                                + licença; aprovação do D.
+ application.yml, application-*.properties D    Cada grupo edita só o próprio
+                                                bloco de prefixo (steve.ocpp.* B;
+                                                steve.billing.*, steve.security.*,
+                                                steve.identity.* C; demais D).
+ config/SteveProperties.java              D     Não adicionar campos; criar classe
+                                                @ConfigurationProperties própria.
+ config/SecurityConfiguration.java        C     Pedidos de rota/regra vêm por
+                                                issue; o C implementa. B e D não
+                                                editam.
+ service/notification/* (eventos OCPP)    B     Consumidores só escutam; campos
+                                                novos são adicionados pelo B.
+ service/NotificationService*.java        D     Novos listeners de alerta são do D.
+ service/AuthTagService (interface)       C     Assinatura congelada (o B chama).
+ service/OcppTagService                   C     O B só chama getIdTagInfo e
+                                                areIdTagsRelatedByParent.
+ service/ChargePointServiceClient         B     C e D usam RemoteChargingCommands.
+ repository/impl/TransactionRepositoryImpl B    O D lê por report/ (somente leitura).
+ web/dto/ocpp/**                          B     Usado pelas tasks OCPP; o D não edita.
+ web/validation/SecurityProfileValidator  D     Alterações pedidas pelo B (B-08)
+                                                com aprovação do D.
+ views do console OCPP (op*/, tasks.jsp)  B     O D inclui o menu e mantém o layout.
+ WEB-INF/views/00-header.jsp (menu)       D     B e C pedem os itens de menu.
+ db/migration/                            todos Só arquivos novos, nomeados por
+                                                grupo e timestamp (seção 6.4).
+ src/test/.../utils/__DatabasePreparer__  B     Mudanças coordenadas: usado por
+                                                todos os *IT.
+ README.md, docs/                         D     B e C escrevem as seções técnicas
+                                                deles em docs/<grupo>/.
+
+ Posse das tabelas:
+  B: charge_box, connector, connector_status, connector_meter_value,
+     evse_connector, transaction_start, transaction_stop, transaction_stop_failed,
+     reservation, charging_profile, charging_schedule_period,
+     connector_charging_profile, charge_box_certificate_*, charge_box_security_event,
+     charge_box_firmware_update_*, charge_box_log_upload_*, certificate,
+     tabelas novas de histórico de comandos, disponibilidade e smart charging.
+  C: web_user, user, user_ocpp_tag, ocpp_tag, address, e as novas de tenant,
+     operador, local (incl. charge_box_location), tarifa, cobrança da sessão,
+     conta, carteira, pagamento, fiscal, auditoria e OCPI.
+  D: settings (configurações do painel/e-mail), e as novas de webhooks,
+     preferências/canais de notificação e relatórios agendados.
+
+--------------------------------------------------------------------------------
+ 4. CONTRATOS
+--------------------------------------------------------------------------------
+ Assinaturas Java ilustrativas; o grupo fornecedor pode ajustar nomes no PR de
+ publicação do stub, atualizando este arquivo. Pacote base: de.rwth.idsg.steve.
+
+ 4.1 Eventos publicados pelo B (Spring ApplicationEvent, após o commit)
+  OcppTransactionFinalized                                       [B-06]
+    int transactionPk; String chargeBoxId; int connectorId; String idTag;
+    Instant startedAt; Instant stoppedAt; long energyWh;
+    AuthorizationOutcome authorization   // ACCEPTED | INVALID | BLOCKED |
+                                         // EXPIRED | CONCURRENT_TX | UNKNOWN
+    ClosureType closure                  // STATION | MANUAL | AUTO_ORPHAN |
+                                         // LATE_STOP_CORRECTION
+    String stopReason; boolean needsReview; int revision
+   Garantias: publicado após o commit; uma vez por revisão; revision começa em 1
+   e incrementa a cada correção (consumidor deve ser idempotente por
+   transactionPk + revision e recalcular quando a revisão aumentar).
+  OcppStationAvailabilityChanged                                 [B-07]
+    String chargeBoxId; boolean online; Instant since; String reason
+  Eventos existentes (mantidos sem mudanças incompatíveis):
+    OcppStationBooted, OcppStationStatusUpdate, OcppStationWebSocketConnected,
+    OcppStationWebSocketDisconnected, OcppTransactionStarted,
+    OcppTransactionEnded, OcppStationSecurityProfileChanged,
+    OcppStationSecurityBasicAuthChanged
+  ReservationChanged                                             [B-16]
+
+ 4.2 Serviços fornecidos pelo B
+  RemoteChargingCommands                                         [B-06]
+    UUID startRemote(String chargeBoxId, int connectorId, String idTag)
+    UUID stopRemote(String chargeBoxId, int transactionId)
+    CommandResult getResult(UUID taskUuid)  // PENDING | ACCEPTED | REJECTED |
+                                            // ERROR (+ mensagem)
+  ChargePointStatusQuery                                         [B-06]
+    Optional<StationStatus> getStation(String chargeBoxId)
+    List<ConnectorState> getConnectors(String chargeBoxId)
+    boolean isOnline(String chargeBoxId)
+  ReservationService (para o app)                                [B-16]
+  SiteLimitProvider (implementado pelo C, consumido pelo B)      [B-12 / C-21]
+    Optional<PowerLimit> currentLimit(long locationId, Instant at)
+  Existentes e usados pelo D: ChargePointService (CRUD de estações),
+    TransactionService, OcppOperationsService (console/API de operações).
+
+ 4.3 Serviços fornecidos pelo C
+  Roles e CurrentUser (identity/)                                [C-01]
+    constantes de papel; CurrentUser.get() -> id, username, roles, tenantId
+  WebUserAdminService (gestão de operadores para a tela da D-07)  [C-01]
+  Endpoints próprios do C: /api/v1/auth/** (identity/web)          [C-02]
+                           /api/v1/payments/webhooks/{gateway}    [C-07]
+                           /ocpi/**                               [C-19]
+  LocationService                                                [C-04]
+    CRUD de operador e local; assignChargeBox(locationId, chargeBoxId);
+    Optional<Location> findByChargeBox(String chargeBoxId)
+  TariffService                                                  [C-05]
+    CRUD de tarifas; PriceQuote quote(String chargeBoxId, int connectorId,
+    Long customerId)
+  ChargeQueryService (dados de cobrança, recibos e relatórios)   [C-05]
+  CustomerService, WalletService                                 [C-06]
+  CustomerChargingService                                        [C-06]
+    SessionHandle requestStart(long customerId, String chargeBoxId, int connectorId)
+    void requestStop(long customerId, int transactionId)
+    Optional<LiveSession> current(long customerId)
+  PaymentService                                                 [C-07]
+    TopUpIntent createTopUp(long customerId, Money amount, PaymentMethod method)
+    PaymentStatus status(String paymentId)
+  PrivacyService (exportar/anonimizar dados do titular)          [C-08]
+  TenantContext                                                  [C-09]
+  AuditService                                                   [C-10]
+  FleetService                                                   [C-14]
+  Contrato congelado consumido pelo B:
+    AuthTagService.decideStatus(idTag, AuthTagContext, chargeBoxId, connectorId)
+    O AuthTagServiceLocal continua sendo o padrão; a versão com crédito
+    (C-06) é habilitada por configuração.
+
+ 4.4 Serviços fornecidos pelo D
+  MailService (existente: send/sendAsync), usado pelo C para os e-mails de
+  identidade (C-02). Templates escritos pelo grupo que envia.
+  NotificationChannel (push/SMS/WhatsApp)                        [D-16]
+  Padrões de API (publicação na semana 2 pela D-06):
+   - Base /api/v1; JSON; nomes de campo em camelCase; datas ISO-8601 UTC.
+   - Paginação: ?page=0&size=50&sort=campo,asc -> {"items":[], "page":0,
+     "size":50, "total":123}.
+   - Erros: application/problem+json (RFC 7807) com type, title, status,
+     detail, instance e "errors" para validação.
+   - Autenticação: operadores/integrações por HTTP Basic (existente) com papel
+     INTEGRACAO/ADMIN; motoristas por Bearer token em /api/v1/me/** (C-02).
+   - Dinheiro: {"amount":"12.34","currency":"BRL"} (string decimal).
+   - Todo endpoint documentado no OpenAPI com o papel exigido.
+
+ 4.5 Endpoints da API v1 (implementador: D, salvo indicação)
+  Recurso                                  Serviço (dono)                Tarefa
+  /api/v1/chargepoints[/{id}]              ChargePointService (B)        D-06
+  /api/v1/chargepoints/{id}/connectors     ChargePointStatusQuery (B)    D-06
+  /api/v1/operations/*  (existente)        OcppOperationsService (B)     -
+                                           (controller do B)
+  /api/v1/ocppTags (existente)             OcppTagService (C)            -
+  /api/v1/transactions (existente)         TransactionService (B)        -
+  /api/v1/statistics (existente)           D                             -
+  /api/v1/reservations                     ReservationService (B)        D-06/D-13
+  /api/v1/chargingProfiles                 ChargingProfile repo/serv (B)  D-06
+  /api/v1/users                            UserService (C)               D-06
+  /api/v1/webUsers                         WebUserAdminService (C)       D-06
+  /api/v1/locations                        LocationService (C)           D-06
+  /api/v1/tariffs, /tariffs/quote          TariffService (C)             D-06
+  /api/v1/me, /me/wallet, /me/sessions     Customer*/Wallet (C)          D-06
+  /api/v1/me/wallet/topups                 PaymentService (C)            D-06
+  /api/v1/reports/*                        report/ (D)                   D-09
+  /api/v1/auth/*                           identity/web (C)              C-02
+  /api/v1/payments/webhooks/{gateway}      payment/web (C)               C-07
+
+ 4.6 Matriz inicial de papéis (definitiva na C-01)
+  Papel        Painel/API de dados  Operações OCPP  Financeiro  Gestão de usuários
+  ADMIN        leitura e escrita    sim             sim         sim
+  OPERADOR     leitura e escrita    sim             leitura     não
+  FINANCEIRO   leitura              não             sim         não
+  SUPORTE      leitura              não             leitura     não
+  INTEGRACAO   conforme escopo      conforme escopo não         não
+  MOTORISTA    só /api/v1/me/**     não             só o seu    não
+  GESTOR_FROTA só a sua frota (Etapa 2, C-14)
+
+--------------------------------------------------------------------------------
+ 5. CONFLITOS IDENTIFICADOS ANTECIPADAMENTE E COMO EVITAR
+--------------------------------------------------------------------------------
+ CF-01 pom.xml: a D-02 reestrutura o build; B-10 (Actuator), C-07 (SDK do
+       gateway) e outras adicionam dependências.
+       -> pom congelado até a D-02 ser integrada (meta: semana 3); depois, PRs
+          pequenos com aprovação do D.
+ CF-02 Versões Flyway: vários grupos criando V1_1_7 ao mesmo tempo.
+       -> Nome com timestamp e grupo (seção 6.4); renomear para um timestamp
+          atual se outra versão maior entrar antes.
+ CF-03 CentralSystemService16_Service: B-02, B-03, B-05, B-06 e B-15 alteram o
+       mesmo arquivo. -> Sequência interna do B, um PR por vez.
+ CF-04 SecurityConfiguration: C-01, C-02, C-03, C-09, C-10 e C-11, além de
+       pedidos de rota de B (Actuator) e D (SPA/PWA/estáticos).
+       -> Arquivo só do C, sequência interna; pedidos por issue.
+ CF-05 Tabela charge_box: C-04 (local), B-07 (disponibilidade) e B-19
+       (tenant). -> O C usa a tabela nova charge_box_location; a coluna de
+       tenant em charge_box é criada pelo B na B-19, seguindo o padrão da C-09.
+ CF-06 TransactionRepositoryImpl: B-02/B-03/B-05 alteram; D-09 precisa de
+       consultas de relatório. -> O D cria consultas somente leitura em report/.
+ CF-07 Transação x cobrança: o C não pode gravar nas tabelas de transação.
+       -> Cobrança em tabela própria do C (charging_session_charge) ligada por
+          transactionPk.
+ CF-08 Usuário OCPP: C-08 (LGPD) muda o serviço; o formulário UserForm e as
+       telas são do D. -> O C publica o novo DTO de serviço; o D adapta na D-07.
+ CF-09 Notificações: os eventos são do B e o envio é do D (B-07 x D-16).
+       -> O B só publica eventos; o D só cria listeners e canais.
+ CF-10 Console OCPP x painel: as views op*/ são do B, o layout e o menu são do
+       D, e a D-12 (SPA) substitui tudo. -> O B aprova a desativação das views
+       dele; regras continuam em OcppOperationsService.
+ CF-11 AuthTagService: o C cria uma implementação com crédito; o B depende do
+       comportamento atual em StartTransaction/Authorize.
+       -> A implementação local continua padrão; a nova é ativada por
+          configuração e coberta pelos testes de certificação do B (B-11).
+ CF-12 application.yml: blocos de vários grupos no mesmo arquivo.
+       -> Um bloco por prefixo; o D revisa a estrutura; sem reordenar blocos de
+          outro grupo no mesmo PR.
+ CF-13 __DatabasePreparer__ (base de todos os *IT): tabelas novas de C e D
+       precisam de limpeza nos testes. -> Cada grupo cria o próprio preparador
+       e só pede ao B a ordem de truncamento quando houver FK para tabelas do B.
+ CF-14 Atualizações do upstream x mudanças nos arquivos originais.
+       -> Código novo em pacotes novos; mudanças em arquivos originais mínimas e
+          comentadas; o D faz a sincronização na branch upstream-sync.
+
+--------------------------------------------------------------------------------
+ 6. PROCEDIMENTOS DE INTEGRAÇÃO
+--------------------------------------------------------------------------------
+ 6.1 Publicação de contrato
+     1) O fornecedor abre um PR "contrato:" com a interface/evento + stub
+        (implementação fake com dados fixos) + atualização deste arquivo.
+     2) Os consumidores aprovam em até 2 dias úteis.
+     3) A implementação real substitui o stub sem mudar a assinatura.
+ 6.2 Branches e PRs: ver AGENTS.md, seção 7. O PR que toca arquivo de outro
+     grupo marca o grupo dono como revisor obrigatório (CODEOWNERS, criado
+     pelo D na D-03).
+ 6.3 Feature flags: funcionalidades que mudam o comportamento padrão (cobrança,
+     bloqueio por saldo, segurança de estações, novo painel) entram desligadas
+     por configuração e são ligadas por ambiente.
+ 6.4 Migrações: V1_2_<AAAAMMDDHHmm>__<b|c|d>_<descricao>.sql; nunca editar uma
+     migração já integrada; testar em banco vazio e em banco com dados (cópia
+     anonimizada de homologação).
+ 6.5 Ambientes: local (dev) -> homologação (deploy automático da main, com
+     simulador OCPP e bancada) -> produção (deploy manual aprovado, por tag).
+ 6.6 Testes de integração entre grupos: suíte E2E do B (B-11) + testes de
+     contrato do consumidor para cada interface da seção 4 (escritos pelo
+     consumidor, rodando contra a implementação real no CI).
+ 6.7 Cadência: reunião de integração semanal (pendências de contrato,
+     bloqueios, conflitos CF-*); demo conjunta ao fim de cada onda.
+ 6.8 Escalonamento: conflito de prioridade entre grupos -> ordem global
+     (seção 8); persistindo, decide o responsável técnico do projeto.
+ 6.9 Sincronização com o upstream (steve-community/steve): o D faz merge
+     trimestral em upstream-sync; B revisa ocpp/**, C revisa os arquivos de
+     segurança; a licença e os créditos são preservados.
+
+--------------------------------------------------------------------------------
+ 7. MARCOS DE INTEGRAÇÃO
+--------------------------------------------------------------------------------
+ M0 (semana 1)  : contratos B-06 (stubs), padrões da D-06 e matriz de papéis
+                  publicados.
+ M1 (semana 4)  : D-02 e D-03 integradas (build sem banco externo, CI); C-01 e
+                  C-04 integradas; B-02/B-03 integradas.
+ M2 (semana 8)  : cobrança ponta a ponta em homologação com o simulador
+                  (B-05 + B-06 real -> C-05 -> D-09); HTTPS/WSS (D-05 + B-09).
+ M3 (semana 12) : MVP: motorista se cadastra, paga e recarrega em um carregador
+                  real (B-01 + C-06/C-07 + D-08/D-10); piloto em 1 local.
+ M4 (fim da E2) : multi-tenancy, fiscal, novo painel, pentest sem achados
+                  altos (C-18) e prontidão OCTT (B-17).
+ M5 (fim da E3) : 3+ réplicas OCPP (B-20 + D-19), OCPP 2.0.1 e OCPI.
+
+--------------------------------------------------------------------------------
+ 8. ORDEM RECOMENDADA DE DESENVOLVIMENTO (VISÃO GLOBAL)
+--------------------------------------------------------------------------------
+ Etapa 1 - MVP comercial (12 semanas, 3 grupos em paralelo)
+  Onda 1.1 (sem. 1-4)
+    B: B-06 (stubs) -> B-02, B-03, B-04, B-07, B-01 (perfis 0/1)
+    C: C-01, C-04, desenho de C-05/C-06/C-07
+    D: D-01 -> D-02 -> D-03; D-06 (padrões + recursos existentes); D-07 (i18n,
+       bibliotecas JS); protótipo da D-08
+  Onda 1.2 (sem. 5-8)
+    B: B-05, B-06 (real), B-09, B-08, B-10
+    C: C-02, C-05, C-03
+    D: D-05, D-04, D-06 (recursos novos), D-07 (telas comerciais), D-09
+  Onda 1.3 (sem. 9-12)
+    B: B-11, B-01 (perfis 2/3), correções da bancada
+    C: C-06, C-07, C-08
+    D: D-08, D-10, D-11
+ Etapa 2 - Produto completo
+    Primeiro: C-09 e C-10 -> em seguida B-19 e D-18
+    Paralelo: B-12, B-16, B-13 | C-12, C-13, C-14 | D-12, D-16, D-14
+    Depois  : B-14, B-18, B-15 | C-15, C-11, C-16, C-17 | D-15, D-13, D-17
+    Fechamento: C-18 (pentest) e B-17 (OCTT) antes do lançamento amplo
+ Etapa 3 - Avançado e escala
+    Primeiro: D-19 -> B-20; B-21 em paralelo
+    Depois  : B-23, D-20 | C-19, C-21 | D-21, D-22, D-25
+    Por demanda: B-22, C-20, C-22, D-23, D-24
+
+--------------------------------------------------------------------------------
+ 9. DECISÕES PENDENTES (responsável)
+--------------------------------------------------------------------------------
+ DEC-01 MVP de um operador ou SaaS multi-operador desde o início? Se SaaS, as
+        tarefas C-09, B-19 e D-18 sobem para a Etapa 1. (produto)
+ DEC-02 Painel do MVP: estender os JSPs ou migrar para Thymeleaf (existe a
+        branch upstream origin/1973-migrate-server-side-views-from-jsp-to-
+        thymeleaf, não avaliada). Recomendação: JSP no MVP, SPA na Etapa 2. (D)
+ DEC-03 Modelo de cobrança do MVP: carteira pré-paga com Pix (recomendado) ou
+        pré-autorização por sessão. (produto + C)
+ DEC-04 Gateway de pagamento e emissor de NFS-e. (produto + C)
+ DEC-05 Modelo de licenciamento comercial (SaaS x on-premise) frente à GPL v3;
+        exige revisão jurídica antes da venda. (produto)
+
+--------------------------------------------------------------------------------
+ 10. DISTRIBUIÇÃO (resumo)
+--------------------------------------------------------------------------------
+ Grupo  Etapa 1        Etapa 2        Etapa 3        Total
+ B      11 t / 23 pts   8 t / 23 pts   4 t / 17 pts  23 tarefas / 63 pts
+ C       8 t / 24 pts  10 t / 24 pts   4 t / 13 pts  22 tarefas / 61 pts
+ D      11 t / 25 pts   7 t / 18 pts   7 t / 18 pts  25 tarefas / 61 pts
+ Total  30 t / 72 pts  25 t / 65 pts  15 t / 48 pts  70 tarefas / 185 pts
+ (pontos: Baixa=1, Média=2, Alta=3, Muito alta=5)

@@ -1,0 +1,466 @@
+================================================================================
+ GRUPO B - NÚCLEO OCPP, CARREGADORES E TEMPO REAL
+================================================================================
+ Leitura obrigatória antes de implementar: AGENTS.md e planejamento/INTEGRACAO.txt
+ Origem das tarefas: PLANEJAMENTO_PROJETO.txt (IDs antigos entre colchetes)
+ Status possíveis: pendente | em desenvolvimento | concluído
+ Complexidade (pontos): Baixa=1  Média=2  Alta=3  Muito alta=5
+
+--------------------------------------------------------------------------------
+ 1. OBJETIVOS
+--------------------------------------------------------------------------------
+- Garantir que a comunicação com os carregadores seja confiável, segura e
+  validada em hardware real.
+- Entregar dados de transação e energia corretos e definitivos, que são a base
+  da cobrança (Grupo C) e dos relatórios (Grupo D).
+- Evoluir a gestão da frota de carregadores: smart charging, firmware, PKI.
+- Preparar a camada OCPP para várias instâncias e para o OCPP 2.0.1.
+
+--------------------------------------------------------------------------------
+ 2. RESPONSABILIDADES E CÓDIGO SOB POSSE DO GRUPO
+--------------------------------------------------------------------------------
+Dono de (ver AGENTS.md, seção 8):
+  ocpp/**, messaging/**, config/OcppConfiguration, config/WebSocketConfiguration,
+  config/MessagingConfiguration, service/CentralSystemService16_Service(+Validator),
+  service/ChargePointService, ChargePointServiceClient, OcppOperationsService,
+  ChargePointConfigUpdater, CertificateSigningService*, CertificateValidator,
+  TransactionService, UnidentifiedIncomingObjectService, service/notification/*
+  (eventos OCPP), repositórios OcppServer, ChargePoint, Transaction, Reservation,
+  ChargingProfile, Event, Certificate, TaskStore; web/dto/ocpp/**; o console OCPP
+  (Ocpp12/15/16Controller, Ocpp16ImprovedSecurityController, TaskController,
+  web/api/OcppOperationsController, views op12/, op15/, op16/, op-forms/,
+  tasks.jsp, taskResult.jsp, events-certs/); pacotes novos smartcharging/,
+  ocpp/ocpp201/, observability/; testes de certificação, stress e simulador
+  (src/test/.../certification, StressTest*, utils/OcppJsonChargePoint).
+
+NÃO é responsabilidade do B: telas de dados (data-man), API REST de recursos,
+notificações por e-mail/SMS (Grupo D), autorização por saldo, tarifas e
+segurança do painel/API (Grupo C).
+
+--------------------------------------------------------------------------------
+ 3. FUNCIONALIDADES SOB RESPONSABILIDADE (situação verificada no código)
+--------------------------------------------------------------------------------
+ Existente (manter e não quebrar):
+  - Central System OCPP 1.2/1.5/1.6 SOAP e JSON com conversão para a
+    implementação 1.6.
+  - 13 mensagens recebidas da estação e 26 comandos (ocpp/task).
+  - Perfis de segurança 0 a 3, Basic Auth no handshake, assinatura local de CSR.
+  - Transações, meter values, reservas, charging profiles manuais, eventos de
+    segurança, firmware e log.
+  - Várias sessões WS por estação, ping e deduplicação de mensagens.
+ Parcial / com problema:
+  - Transação sem StopTransaction fica aberta para sempre (só parada manual).
+  - O resultado de validateStart() é ignorado (transação inválida é gravada
+    igual às outras).
+  - A energia por transação não é persistida (só calculada na exibição).
+  - TaskStore só em memória, sem limite (vazamento de memória, perde histórico).
+  - SOAP sem autenticação da estação; 1.2/1.5/SOAP habilitados por padrão.
+  - DataTransfer recebido é sempre REJECTED.
+  - Reservas sem status EXPIRED.
+  - Sem métricas/health; TODO no PingTask.
+  - Estado em memória impede mais de uma instância.
+ Inexistente:
+  - Balanceamento dinâmico de carga, campanhas de firmware, PKI gerenciada,
+    OCPP 2.0.1, Plug & Charge, retenção de meter values.
+
+================================================================================
+ 4. TAREFAS
+================================================================================
+
+------------------------------ ETAPA 1 - MVP -----------------------------------
+
+[B-01] Validação em bancada com carregadores reais e simulador   [OCP-01]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Alta (3)
+  Descrição     : Montar a bancada com os modelos de carregador-alvo e um
+                  simulador OCPP 1.6J. Executar e registrar o roteiro: Boot
+                  (Accepted/Pending/Rejected), Heartbeat, Authorize, Start/Stop,
+                  MeterValues, StatusNotification, RemoteStart/Stop, Reset,
+                  UnlockConnector, ChangeConfiguration, GetConfiguration,
+                  TriggerMessage e perfis de segurança 0 e 1 (2 e 3 depois da
+                  B-09). Gerar a matriz de compatibilidade (fabricante, modelo,
+                  firmware, recursos OK/NOK) e abrir issues dos defeitos.
+  Arquivos      : ocpp/**, service/CentralSystemService16_Service.java,
+                  src/test/.../certification/ocpp16/*, docs/compatibilidade (novo)
+  Dependências  : nenhuma para os perfis 0/1; B-09 e D-05 para os perfis 2/3
+  Conclusão     : Roteiro aprovado em pelo menos 2 modelos comerciais; matriz
+                  publicada; defeitos críticos corrigidos ou com tarefa aberta.
+
+[B-02] Medição confiável de energia por transação                [OCP-07]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Média (2)
+  Descrição     : Normalizar unidades (Wh/kWh) e measurands
+                  (Energy.Active.Import.Register, Power.Active.Import, SoC).
+                  Calcular e persistir a energia entregue (Wh, inteiro) no
+                  encerramento: stop - start, com fallback para o último meter
+                  value. Tratar o TODO de meter values de paradas inválidas
+                  (CentralSystemService16_Service, linha ~285). Detectar leitura
+                  regressiva ou valor absurdo e marcar a transação para revisão.
+  Arquivos      : repository/impl/TransactionRepositoryImpl.java,
+                  repository/impl/OcppServerRepositoryImpl.java,
+                  utils/TransactionStopServiceHelper.java,
+                  service/CentralSystemService16_Service.java,
+                  nova migração V1_2_<ts>__b_transaction_energy.sql
+  Dependências  : nenhuma
+  Conclusão     : Toda transação encerrada tem energy_wh persistido; testes
+                  cobrem Wh/kWh, decimais, ausência de meter values e reset de
+                  medidor; os testes existentes continuam verdes.
+
+[B-03] Sinalizar transações não autorizadas                      [OCP-03]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Baixa (1)
+  Descrição     : Usar o resultado de serviceValidator.validateStart() e o
+                  IdTagInfo devolvido para persistir o resultado da autorização
+                  da transação (ACCEPTED ou o motivo). Opção configurável
+                  (steve.ocpp.stop-unauthorized-transactions, padrão false) para
+                  enviar RemoteStop quando a tag é INVALID/BLOCKED/EXPIRED.
+  Arquivos      : service/CentralSystemService16_Service.java,
+                  service/CentralSystemService16_ServiceValidator.java,
+                  repository/impl/OcppServerRepositoryImpl.java, migração
+  Dependências  : nenhuma
+  Conclusão     : O status de autorização fica gravado em 100% das transações
+                  novas; há teste para cada status; a resposta OCPP à estação
+                  não muda.
+
+[B-04] Histórico persistente de comandos e limpeza do TaskStore  [OCP-04]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Persistir cada comando enviado (taskUuid, origem, usuário
+                  quando houver, estação, operação, parâmetros sem segredos,
+                  resposta/erro, horários). Expirar tarefas da memória por TTL
+                  configurável e tamanho máximo. A tela de tarefas passa a ler o
+                  histórico.
+  Arquivos      : repository/impl/TaskStoreImpl.java, repository/TaskStore.java,
+                  ocpp/CommunicationTask.java, web/controller/TaskController.java,
+                  views tasks.jsp/taskResult.jsp, migração
+  Dependências  : nenhuma (o usuário que originou o comando vem da C-01 quando
+                  existir; até lá, gravar "sistema"/usuário do Spring Security)
+  Conclusão     : Teste de 24 h com comandos contínuos mostra memória estável;
+                  o histórico sobrevive ao restart.
+
+[B-05] Transações órfãs e conciliação                            [OCP-02]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Alta (3)
+  Descrição     : Job agendado que detecta transações abertas sem atividade
+                  (estação rebootou com Boot novo, conector Available há X min
+                  sem Stop, duração máxima excedida). Encerra com o último meter
+                  value e eventActor próprio (novo valor do enum, por migração),
+                  marcando "fechamento automático". Quando um StopTransaction
+                  tardio chega (fila offline da estação), concilia sem duplicar
+                  e republica o evento corrigido (ver B-06). Limites
+                  configuráveis em steve.ocpp.orphan-transactions.*.
+  Arquivos      : service/TransactionService.java,
+                  service/CentralSystemService16_Service.java,
+                  repository/impl/TransactionRepositoryImpl.java,
+                  utils/TransactionStopServiceHelper.java, migração
+  Dependências  : B-02
+  Conclusão     : Nenhuma transação aberta além do limite; testes de integração
+                  cobrem reboot, offline prolongado e stop tardio; nenhuma
+                  transação é fechada duas vezes.
+
+[B-06] Contratos de integração do núcleo OCPP                    [novo]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Média (2)
+  Descrição     : Implementar os contratos que o B fornece (INTEGRACAO.txt,
+                  seções 4.1 e 4.2): (a) evento OcppTransactionFinalized,
+                  publicado após o commit, uma vez por transação, e de novo em
+                  caso de correção (stop tardio), com energia, autorização e
+                  tipo de fechamento; (b) fachada RemoteChargingCommands
+                  (startRemote/stopRemote/getResult) sobre
+                  ChargePointServiceClient, para C e D não conhecerem as tasks;
+                  (c) consulta ChargePointStatusQuery (estação online,
+                  conectores e status). Entregar primeiro as interfaces com
+                  stub (semana 1) e depois a implementação real.
+  Arquivos      : service/notification/OcppTransactionFinalized.java (novo),
+                  service/RemoteChargingCommands.java (novo),
+                  service/ChargePointStatusQuery.java (novo),
+                  service/ChargePointServiceClient.java
+  Dependências  : interfaces: nenhuma; implementação: B-02, B-03, B-05
+  Conclusão     : Interfaces publicadas e aprovadas por C e D; testes provam
+                  publicação única pós-commit e republicação na correção;
+                  RemoteStart funciona via fachada no simulador.
+
+[B-07] Disponibilidade de estações e eventos de alerta           [OCP-05]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Regra única de online/offline (sessão WS ativa ou heartbeat
+                  dentro de um timeout configurável, também para SOAP). Gravar
+                  períodos offline (base de uptime/SLA). Publicar o evento
+                  OcppStationAvailabilityChanged e tratar a falha de ping
+                  (TODO em ocpp/ws/PingTask.java). O envio de alertas (e-mail
+                  etc.) é do Grupo D (D-16); o B só publica os eventos.
+  Arquivos      : ocpp/ws/SessionContextStoreImpl.java, ocpp/ws/PingTask.java,
+                  repository/ChargePointRepository.java (+impl),
+                  service/notification/OcppStationAvailabilityChanged.java,
+                  migração
+  Dependências  : nenhuma
+  Conclusão     : Em teste de queda de rede o status muda em <= timeout + 1 min;
+                  o uptime de uma estação pode ser calculado por período.
+
+[B-08] Segurança da comunicação com estações                     [OCP-06]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Média (2)
+  Descrição     : Perfil seguro por padrão: SOAP e OCPP 1.2/1.5 desligados em
+                  prod salvo habilitação explícita; perfil >= 1 exigido para
+                  estações novas; para SOAP legado, IP allowlist por estação;
+                  limite de tentativas de handshake por IP/chargeBoxId;
+                  auto-registro continua desligado. Documentar a migração das
+                  estações existentes (não quebrar quem já está em produção:
+                  a mudança só vale para o padrão de instalações novas).
+  Arquivos      : config/OcppConfiguration.java,
+                  ocpp/soap/MessageHeaderInterceptor.java,
+                  ocpp/ws/OcppWebSocketHandshakeHandler.java,
+                  web/validation/SecurityProfileValidator.java (coordenar: arquivo
+                  em web/, aprovação do D), bloco steve.ocpp.* do application.yml
+                  (aprovação do D)
+  Dependências  : B-09
+  Conclusão     : Teste prova que uma mensagem SOAP/WS forjada com chargeBoxId
+                  válido é rejeitada na configuração padrão; os testes
+                  existentes de perfis seguem verdes.
+
+[B-09] TLS/WSS e mTLS na aplicação, atrás de proxy               [OCP/PLT-03 app]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Média (2)
+  Descrição     : Validar e corrigir o tratamento de TLS terminado no proxy:
+                  protocol-header-from-proxy e client-cert-header-from-proxy
+                  (perfil 3), exigência de canal seguro no perfil 2 e
+                  CertificateValidator com certificado vindo do proxy. A
+                  infraestrutura do proxy (Nginx/Ingress e certificados) é da D-05.
+  Arquivos      : ocpp/ws/OcppWebSocketHandshakeHandler.java,
+                  service/CertificateValidator.java, bloco
+                  steve.ocpp.security do application.yml (aprovação do D)
+  Dependências  : D-05 (proxy no ambiente de homologação)
+  Conclusão     : Estações perfil 2 (WSS + Basic) e perfil 3 (mTLS) conectam
+                  na bancada atrás do proxy; conexão perfil 2 sem TLS é recusada.
+
+[B-10] Observabilidade da aplicação                              [PLT-06]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Spring Boot Actuator (health com banco e sessões WS,
+                  liveness/readiness), métricas Micrometer/Prometheus (estações
+                  conectadas, mensagens por ação, latência, erros OCPP, tarefas
+                  pendentes), MDC com chargeBoxId nos logs OCPP. Endpoints de
+                  gestão protegidos (regra de acesso aprovada pelo C). O
+                  Prometheus/Grafana nos ambientes e o logback JSON são da D-03.
+  Arquivos      : observability/ (novo), ocpp/ws/WebSocketEndpoint.java,
+                  ocpp/ws/pipeline/*, ocpp/soap/*Interceptor.java; pom.xml e
+                  application.yml (aprovação do D)
+  Dependências  : D-02 (pom estabilizado)
+  Conclusão     : /actuator/health/readiness reflete banco e WS; as métricas
+                  acima aparecem no Prometheus de homologação.
+
+[B-11] Testes E2E OCPP no CI                                     [OCP-08]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Suíte automatizada com o simulador de estação (reaproveitar
+                  OcppJsonChargePoint e a certificação existente) para o ciclo
+                  Boot -> Authorize -> Start -> MeterValues -> Stop, RemoteStart
+                  e transação órfã, rodando em todo PR (o job no CI é criado pelo
+                  D na D-03).
+  Arquivos      : src/test/java/de/rwth/idsg/steve/utils/OcppJsonChargePoint.java,
+                  src/test/.../certification/**, novos testes E2E
+  Dependências  : D-02, D-03, B-05
+  Conclusão     : Suíte verde e obrigatória no pipeline de PR.
+
+------------------------- ETAPA 2 - PRODUTO COMPLETO ---------------------------
+
+[B-12] Gerenciamento dinâmico de carga por local                 [OCP-09]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Muito alta (5)
+  Descrição     : Limite de potência/corrente por local e circuito; distribuição
+                  dinâmica (igualitária ou por prioridade) entre os conectores em
+                  uso, aplicada com TxProfile/TxDefaultProfile; reação a
+                  início/fim de sessão e a estação offline (fallback seguro);
+                  agenda por horário. Os locais vêm do C (LocationService, C-04).
+                  Definir a interface SiteLimitProvider (limite dinâmico por
+                  local), que o C implementará na C-21.
+  Arquivos      : smartcharging/ (novo), ocpp/task/SetChargingProfileTask*.java,
+                  repository/impl/ChargingProfileRepositoryImpl.java
+  Dependências  : C-04, B-01, B-07
+  Conclusão     : Na bancada com 3 ou mais conectores, a soma nunca passa do
+                  limite e a redistribuição ocorre em <= 30 s.
+
+[B-13] Firmware e configuração em massa                          [OCP-10]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Alta (3)
+  Descrição     : Campanhas de UpdateFirmware/SignedUpdateFirmware por
+                  modelo/local com acompanhamento, janela de manutenção e
+                  limite de paralelismo; templates de configuração
+                  (ChangeConfiguration em lote) e detecção de desvio por
+                  GetConfiguration periódico.
+  Arquivos      : ocpp/task/UpdateFirmwareTask.java, SignedUpdateFirmwareTask.java,
+                  ChangeConfigurationTask.java, service/ChargePointConfigUpdater.java,
+                  repository/impl/EventRepositoryImpl.java
+  Dependências  : B-04
+  Conclusão     : Campanha em 20 estações simuladas com relatório de
+                  sucesso/falha por estação.
+
+[B-14] PKI de produção para estações                             [OCP-11]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Alta (3)
+  Descrição     : Provider de assinatura de CSR com CA gerenciada (KMS/HSM ou CA
+                  externa) em vez de chave em propriedade; renovação e revogação;
+                  alerta de vencimento (evento para o D); instalação da raiz CSMS.
+  Arquivos      : service/CertificateSigningService*.java,
+                  service/CertificateValidator.java, utils/CertificateUtils.java
+  Dependências  : B-09, D-01 (secret manager)
+  Conclusão     : A chave da CA não fica em arquivo; a renovação automática foi
+                  testada na bancada.
+
+[B-15] Framework de DataTransfer por fabricante                  [OCP-12]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Média (2)
+  Descrição     : Registro de handlers por vendorId/messageId; resposta
+                  Accepted/UnknownVendorId/UnknownMessageId adequada;
+                  persistência das mensagens recebidas.
+  Arquivos      : service/CentralSystemService16_Service.java, ocpp/datatransfer/
+                  (novo)
+  Dependências  : B-01 (saber quais fabricantes exigem)
+  Conclusão     : Pelo menos um caso real de fabricante tratado e testado.
+
+[B-16] Reservas com expiração ativa                              [OCP-13]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Média (2)
+  Descrição     : Status EXPIRED com job de expiração; serviço de reserva para
+                  o app (criar, cancelar, consultar) exposto por interface ao D;
+                  evento ReservationChanged. A cobrança de reserva, se houver, é
+                  do C (C-13).
+  Arquivos      : repository/ReservationStatus.java,
+                  repository/impl/ReservationRepositoryImpl.java,
+                  ocpp/task/ReserveNowTask.java, CancelReservationTask.java,
+                  migração
+  Dependências  : B-06
+  Conclusão     : Reservas expiram e são liberadas automaticamente; testes de
+                  integração verdes.
+
+[B-17] Prontidão para certificação OCPP 1.6 (OCTT)               [OCP-14]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Alta (3)
+  Descrição     : Rodar o OCTT contra este fork (Core, Smart Charging,
+                  Security), corrigir divergências e preparar o dossiê de
+                  certificação.
+  Arquivos      : src/test/.../certification/ocpp16/*, ocpp/**
+  Dependências  : B-01, B-08, B-14
+  Conclusão     : Relatório OCTT sem falhas nos perfis-alvo.
+
+[B-18] Retenção e desempenho dos dados OCPP                      [PLT-12]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Alta (3)
+  Descrição     : Particionamento ou arquivamento de connector_meter_value,
+                  connector_status e eventos; política de retenção configurável
+                  (preservando o que a cobrança e o fiscal exigem, conforme o C);
+                  revisão de índices com base no slow query log.
+  Arquivos      : migrações, repository/impl/OcppServerRepositoryImpl.java,
+                  TransactionRepositoryImpl.java, EventRepositoryImpl.java
+  Dependências  : B-10 (métricas), C-12 (prazos fiscais de retenção)
+  Conclusão     : Consultas de transação com p95 < 500 ms numa base simulada de
+                  12 meses / 500 estações.
+
+[B-19] Multi-tenancy na camada OCPP                              [PLT-09, parte B]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Aplicar o TenantContext definido pelo C (C-09) às tabelas e
+                  consultas do B (charge_box, transações, reservas, perfis,
+                  eventos) e resolver o tenant da estação no handshake/SOAP.
+                  Definir a unicidade do chargeBoxId (global ou por tenant).
+  Arquivos      : repositórios do B, ocpp/ws/OcppWebSocketHandshakeHandler.java,
+                  ocpp/soap/MessageHeaderInterceptor.java, migração
+  Dependências  : C-09
+  Conclusão     : Testes provam que nenhuma consulta do B devolve dados de outro
+                  tenant.
+
+------------------------ ETAPA 3 - AVANÇADO E ESCALA ---------------------------
+
+[B-20] Escalonamento horizontal da camada OCPP                   [PLT-14]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Muito alta (5)
+  Descrição     : Várias réplicas com afinidade por chargeBoxId; registro
+                  distribuído de sessão (Redis); roteamento de comandos para o nó
+                  dono da sessão via barramento (Redis Streams/Kafka) usando as
+                  interfaces de messaging/; respostas pendentes e TaskStore fora
+                  da memória local. A infraestrutura (Redis/Kafka, balanceador)
+                  é provisionada pelo D (D-19/D-20).
+  Arquivos      : ocpp/ws/SessionContextStoreImpl.java,
+                  ocpp/ws/FutureResponseContextStoreImpl.java,
+                  repository/impl/TaskStoreImpl.java, messaging/*,
+                  config/MessagingConfiguration.java
+  Dependências  : B-04, B-10, B-18
+  Conclusão     : Com 3 réplicas, derrubar uma não perde comandos; teste com
+                  10.000 estações simuladas.
+
+[B-21] Suporte a OCPP 2.0.1                                      [OCP-15]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Muito alta (5)
+  Descrição     : Pilha 2.0.1 JSON (device model, EVSE, TransactionEvent,
+                  security, smart charging), mapeada para o domínio comum
+                  (evse_connector/Ocpp1ConnectorEvseBridge como base), mantendo
+                  o contrato OcppTransactionFinalized.
+  Arquivos      : ocpp/ocpp201/ (novo), ocpp/OcppVersion.java,
+                  repository/impl/Ocpp1ConnectorEvseBridge.java
+  Dependências  : B-01, B-04, B-06
+  Conclusão     : Ciclo completo com estação 2.0.1 real; testes OCTT 2.0.1 dos
+                  perfis básicos.
+
+[B-22] Plug & Charge (ISO 15118)                                 [OCP-16]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Muito alta (5)
+  Descrição     : Fluxos de certificado de contrato via OCPP, integração com a
+                  PKI V2G e autorização sem tag (o vínculo com a conta do cliente
+                  é feito pelo C via AuthTagService).
+  Arquivos      : ocpp/ocpp201/, service/Certificate*
+  Dependências  : B-21, B-14
+  Conclusão     : Sessão Plug & Charge concluída com veículo ou simulador.
+
+[B-23] Testes de carga contínuos e capacidade                    [PLT-17]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Média (2)
+  Descrição     : Evoluir StressTest*/StressTester para uma suíte periódica
+                  (Gatling/k6 + simulador OCPP) com metas por release.
+  Arquivos      : src/test/java/de/rwth/idsg/steve/StressTest*.java,
+                  utils/StressTester.java
+  Dependências  : B-20
+  Conclusão     : Relatório de capacidade publicado a cada release.
+
+================================================================================
+ 5. ORDEM DE IMPLEMENTAÇÃO
+================================================================================
+ Onda 1.1 (semanas 1-4) : B-06 (interfaces/stubs na semana 1), B-02, B-03,
+                          B-04, B-07, B-01 (perfis 0/1)
+ Onda 1.2 (semanas 5-8) : B-05, B-06 (implementação real), B-09, B-08, B-10
+ Onda 1.3 (semanas 9-12): B-11, B-01 (perfis 2/3), correções da bancada
+ Etapa 2                : B-19 (assim que a C-09 sair) -> B-12 -> B-16 -> B-13
+                          -> B-14 -> B-18 -> B-15 -> B-17 (fecha a etapa)
+ Etapa 3                : B-20 e B-21 em paralelo -> B-23 -> B-22
+
+ Sequência interna obrigatória (mesmo arquivo CentralSystemService16_Service):
+ B-02 -> B-03 -> B-05 -> B-06 -> B-15. Não abrir PRs simultâneos que alterem
+ esse arquivo; fazer rebase em cadeia.
+
+================================================================================
+ 6. RESUMO
+================================================================================
+ Etapa 1: 11 tarefas, 23 pontos | Etapa 2: 8 tarefas, 23 pontos |
+ Etapa 3: 4 tarefas, 17 pontos  | Total: 23 tarefas, 63 pontos

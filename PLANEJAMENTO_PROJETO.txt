@@ -1,0 +1,1403 @@
+================================================================================
+ PLANEJAMENTO DO PROJETO - EVOLUÇÃO DO STEVE PARA UM CSMS COMERCIAL
+================================================================================
+ AVISO: as seções 0 a 4 (análise) continuam válidas. A divisão em 4 equipes
+ (seções 5 a 10) FOI SUBSTITUÍDA pela divisão em três grupos (B, C, D) de
+ AGENTS.md e planejamento/. Os IDs antigos (PLT-, OCP-, NEG-, EXP-) aparecem
+ entre colchetes nas tarefas novas para rastreabilidade.
+================================================================================
+ Repositório analisado : C:\Users\Desktop\Documents\carregadorEV\steve
+ Branch / commit       : main @ b1c678f3 (fork de steve-community/steve, base b067cb52)
+ Versão do código      : de.rwth.idsg:steve 3.15.0-SNAPSHOT
+ Data da análise       : 23/12/2026
+ Escopo                : análise estática do código-fonte, configuração, migrações
+                         de banco, testes e arquivos de infraestrutura. Nenhum
+                         código-fonte foi modificado.
+
+--------------------------------------------------------------------------------
+ ÍNDICE
+--------------------------------------------------------------------------------
+ 0. Método e limites da validação
+ 1. Arquitetura, tecnologias e estrutura atual
+ 2. Funcionalidades implementadas (com nível de verificação)
+ 3. Funcionalidades parciais, problemas e limitações técnicas
+ 4. Lacunas para o mercado (visão por área)
+ 5. Organização das equipes e convenções das tarefas
+ 6. Etapa 1 - MVP comercial
+ 7. Etapa 2 - Produto completo para o mercado
+ 8. Etapa 3 - Melhorias avançadas e escalabilidade
+ 9. Resumo da distribuição entre as equipes
+10. Ordem recomendada de desenvolvimento
+11. Riscos e decisões pendentes
+
+
+================================================================================
+ 0. MÉTODO E LIMITES DA VALIDAÇÃO
+================================================================================
+
+Legenda do nível de verificação usada neste documento:
+
+  [V-CÓDIGO]  Fluxo verificado lendo o código de ponta a ponta (entrada, serviço,
+              persistência). Indica que a implementação é real, não um esboço.
+  [V-TESTE]   Além do código, existem testes automatizados cobrindo o fluxo
+              (não executados nesta análise; ver abaixo).
+  [NÃO VALID.] Não pôde ser validado só pela leitura: depende de execução,
+              hardware real, banco ou comportamento de biblioteca.
+
+Limites desta análise (o que NÃO foi feito):
+  - O projeto NÃO foi compilado nem executado. O build exige um MySQL/MariaDB
+    ativo, porque o Flyway (migrate) e a geração de código jOOQ rodam na fase
+    generate-sources do Maven (pom.xml). Não havia banco disponível.
+  - Os testes (55 classes com @Test, cerca de 497 métodos) NÃO foram executados.
+    Boa parte é de integração (*IT) e precisa de banco.
+  - Nenhum carregador real ou simulador foi conectado. A compatibilidade com
+    hardware específico precisa ser validada em bancada (tarefa OCP-01).
+  - O README cita a certificação OCA OCPP 1.6 do produto Powerfill, que usa a
+    lógica OCPP do SteVe. Essa certificação NÃO se aplica a este fork e não
+    pode ser usada comercialmente como argumento sem certificação própria.
+
+
+================================================================================
+ 1. ARQUITETURA, TECNOLOGIAS E ESTRUTURA ATUAL
+================================================================================
+
+1.1 Stack tecnológica
+  - Java 25, Spring Boot 4.1.1, Jetty embutido (Tomcat excluído).
+  - Spring MVC, Spring WebSocket, Spring Security, Spring Integration (core),
+    Bean Validation, springdoc-openapi 3.1.1 (Swagger UI).
+  - Persistência: jOOQ (código gerado a partir do banco) + Flyway (49 scripts
+    de migração, de V0_6_6 a V1_1_6) + MySQL 8 ou MariaDB 10.6-11.8.
+  - SOAP: Apache CXF 4.2.3. JSON: Jackson 3 (tools.jackson) + módulos próprios.
+  - Tipos OCPP: biblioteca ocpp-jaxb 0.0.20 (steve-community).
+  - Frontend: JSP server-side + jQuery 2.0.3, jQuery UI, stupidtable
+    (src/main/webapp). Sem framework SPA, sem i18n, interface só em inglês.
+  - Datas: Joda-Time (legado) misturado com java.time.
+  - Qualidade: Checkstyle, PMD, SpotBugs, license-maven-plugin.
+  - Empacotamento: WAR executável (java -jar target/steve.war).
+  - Licença: GNU GPL v3 (LICENSE.txt). Ver riscos na seção 11.
+
+1.2 Organização em camadas (src/main/java/de/rwth/idsg/steve)
+  - config/       Spring (segurança, WebSocket, OCPP, OpenAPI, propriedades).
+  - ocpp/         Núcleo do protocolo:
+      soap/       Servidores CXF para 1.2/1.5/1.6 e cliente SOAP de saída.
+      ws/         Endpoint WebSocket, handshake, pipeline de entrada e saída,
+                  stores em memória (sessões, respostas pendentes, IDs).
+      converter/  Converte 1.2 para 1.5 e 1.5 para 1.6, de modo que toda a
+                  lógica de negócio roda numa única implementação 1.6.
+      task/       26 tarefas de comandos enviados à estação (RemoteStart,
+                  Reset, SetChargingProfile, InstallCertificate etc.).
+  - messaging/    Interfaces de fronteira (In/Out/OutCall) e fila em memória.
+                  Ponto de extensão para um barramento externo no futuro.
+  - service/      Regras de negócio (CentralSystemService16_Service,
+                  autorização de tags, notificações, e-mail, certificados).
+  - repository/   Acesso a dados com jOOQ (interfaces + impl).
+  - web/          Controllers JSP (/manager/**) e REST (/api/v1/**), DTOs,
+                  validadores.
+
+1.3 Endpoints expostos
+  - SOAP OCPP: /steve/services/CentralSystemService
+  - WebSocket OCPP-J: /steve/websocket/CentralSystemService/{chargeBoxId}
+  - Painel web: /steve/manager (login por formulário, papel ADMIN)
+  - API REST: /steve/api/v1 (HTTP Basic com web_user.api_password)
+      /operations/*  (25 operações OCPP via POST)
+      /ocppTags      (CRUD + expire)
+      /transactions  (listar, detalhar, parar, relatório CSV)
+      /statistics    (contagens, status, estações conectadas)
+
+1.4 Modelo de dados principal (Flyway)
+  charge_box, connector, connector_status, connector_meter_value,
+  evse_connector, transaction_start, transaction_stop, transaction_stop_failed,
+  ocpp_tag, user, user_ocpp_tag, address, reservation, charging_profile,
+  charging_schedule_period, connector_charging_profile, settings, web_user,
+  certificate, charge_box_certificate_installed, charge_box_certificate_signed,
+  charge_box_security_event, charge_box_firmware_update_job/_event,
+  charge_box_log_upload_job/_event.
+  NÃO existem tabelas de tarifa, preço, pagamento, fatura, organização,
+  local/site, cliente comercial ou auditoria.
+
+1.5 Estado atual do fork (diferenças em relação ao upstream)
+  - Os dois commits "first commit" alteram só README, Dockerfile,
+    docker-compose.yml e adicionam Dockerfile.bak e mvnw.bak.
+  - O Dockerfile do fork removeu o passo de build: o CMD executa
+    target/steve.war, que precisa ter sido gerado no host e montado via volume
+    (.:/code). Como /target está no .gitignore, um clone limpo NÃO consegue
+    subir pelo docker compose sem build manual prévio.
+  - docker-compose expõe o banco na porta 3307 do host.
+  - A pasta .github/workflows ainda é a do upstream (CI aponta para o projeto
+    original, sem build de imagem nem deploy do fork).
+
+
+================================================================================
+ 2. FUNCIONALIDADES IMPLEMENTADAS
+================================================================================
+
+F-01 Central System OCPP multi-versão                         [V-CÓDIGO][V-TESTE]
+     OCPP 1.2, 1.5 e 1.6 por SOAP e JSON/WebSocket, com roteamento automático
+     por versão. 1.2/1.5 são convertidos para o serviço 1.6. Cada
+     versão/transporte pode ser desligado em steve.ocpp.enabled-protocols.
+
+F-02 Mensagens recebidas da estação (CP -> CSMS)               [V-CÓDIGO][V-TESTE]
+     BootNotification, Heartbeat, Authorize, StartTransaction, StopTransaction,
+     MeterValues, StatusNotification, DiagnosticsStatusNotification,
+     FirmwareStatusNotification. Extensões de segurança 1.6: SignCertificate,
+     SecurityEventNotification, SignedFirmwareStatusNotification,
+     LogStatusNotification. Os dados são persistidos (CentralSystemService16_Service).
+     Exceção: DataTransfer recebido é sempre REJECTED (ver P-11).
+
+F-03 Comandos para a estação (CSMS -> CP)                      [V-CÓDIGO][V-TESTE]
+     26 tarefas (ocpp/task), disponíveis no painel (op12/op15/op16) e na API
+     REST (/api/v1/operations). Inclui RemoteStart/Stop, Reset, Unlock,
+     ChangeAvailability, Get/ChangeConfiguration, ClearCache, Get/SendLocalList,
+     ReserveNow/CancelReservation, TriggerMessage, ExtendedTriggerMessage,
+     Set/Clear ChargingProfile, GetCompositeSchedule, UpdateFirmware,
+     SignedUpdateFirmware, GetDiagnostics, GetLog, Install/Delete Certificate,
+     GetInstalledCertificateIds, CertificateSigned, DataTransfer.
+     O acompanhamento das tarefas fica em memória (TaskStore).
+
+F-04 Cadastro e registro de estações                           [V-CÓDIGO][V-TESTE]
+     CRUD de charge points, inserção em lote, lista de estações desconhecidas
+     que tentaram conectar, status de registro (Accepted/Pending/Rejected),
+     auto-registro opcional (desligado por padrão), validação de chargeBoxId
+     por regex configurável, endereço e geolocalização (lat/long) por estação.
+
+F-05 Perfis de segurança OCPP 1.6 (0 a 3) por estação          [V-CÓDIGO][V-TESTE]
+     Basic Auth no handshake WebSocket (perfis 1 e 2), exigência de TLS no
+     perfil 2, mTLS no perfil 3 (server.ssl.client-auth=want), assinatura
+     local de CSR (CertificateSigningServiceLocal) com CA RSA/ECDSA
+     configurável e cabeçalhos de proxy para TLS terminado externamente.
+     [NÃO VALID.] Comportamento real com estações reais e proxy (Nginx/ALB).
+
+F-06 Gestão de tags RFID / idTag                                [V-CÓDIGO][V-TESTE]
+     CRUD, inserção em lote, tag-pai (parentIdTag), expiração, bloqueio,
+     limite de transações simultâneas (CONCURRENT_TX), lista de tags
+     desconhecidas, Local Authorization List. Autorização em AuthTagServiceLocal,
+     atrás da interface AuthTagService (ponto de extensão para regras comerciais).
+
+F-07 Usuários OCPP (motoristas)                                 [V-CÓDIGO][V-TESTE]
+     CRUD de usuários com nome, telefone, e-mail, endereço, sexo, nascimento,
+     várias tags por usuário (user_ocpp_tag) e preferências de notificação.
+     NÃO são contas com login: o motorista não acessa nada.
+
+F-08 Transações                                                 [V-CÓDIGO][V-TESTE]
+     Início/fim, meter values associados, detalhes com série de medições,
+     parada manual pelo painel e pela API (PATCH /transactions/{id}/stop),
+     registro de paradas inválidas (transaction_stop_failed), exportação CSV
+     de transações encerradas por período.
+
+F-09 Reservas                                                   [V-CÓDIGO]
+     ReserveNow/CancelReservation, listagem, cancelamento automático quando o
+     conector fica Faulted/Unavailable (issue 1398).
+     A expiração é derivada da data (não há status EXPIRED; ver P-14).
+
+F-10 Smart Charging (manual)                                    [V-CÓDIGO][V-TESTE]
+     CRUD de charging profiles no banco, associação a conectores,
+     SetChargingProfile (do banco ou ad hoc), ClearChargingProfile,
+     GetCompositeSchedule. NÃO há balanceamento automático de carga.
+
+F-11 Eventos e certificados                                     [V-CÓDIGO]
+     Telas de eventos de status, eventos de segurança, jobs de firmware e de
+     upload de log, certificados instalados e assinados.
+
+F-12 Notificações por e-mail                                    [V-CÓDIGO]
+     SMTP configurável no painel (com e-mail de teste) e eventos (boot,
+     conectado/desconectado, falha de status, início/fim de transação),
+     globais e por usuário.
+     [NÃO VALID.] Entrega real (sem SMTP configurado nesta análise).
+
+F-13 Painel administrativo web (JSP)                            [V-CÓDIGO]
+     Dashboard com contagens, status de conectores, status das sessões
+     WebSocket com desconexão manual, gestão de dados, operações OCPP,
+     tarefas, logs, configurações (heartbeat, expiração de tags, e-mail),
+     página "about" com import/export de dados.
+
+F-14 API REST com OpenAPI                                       [V-CÓDIGO][V-TESTE]
+     Ver 1.3. Autenticação HTTP Basic com senha de API em hash bcrypt e cache
+     de 10 minutos. Documentação via springdoc (há um api-docs.json na raiz).
+
+F-15 Gestão de conexões WebSocket                               [V-CÓDIGO][V-TESTE]
+     Múltiplas sessões por estação com estratégia de seleção configurável,
+     ping periódico, filtro de mensagens duplicadas (IncomingMessageIdStore).
+
+F-16 Infraestrutura básica                                      [V-CÓDIGO][NÃO VALID.]
+     Perfis dev/prod/docker/kubernetes/test, docker-compose com MariaDB,
+     Dockerfile e manifests Kubernetes (Deployment/Service), workflow de CI
+     do upstream com matriz MySQL/MariaDB.
+
+F-17 Testes automatizados                                       [NÃO VALID.]
+     Unitários (validadores, mappers, pipeline JSON, TaskStore), integração de
+     repositórios (*IT com banco), testes de API (MockMvc), testes de
+     certificação OCPP 1.6 JSON (Ocpp16JsonCsmsCertificationIT, inclusive TLS),
+     testes de regressão de issues e testes de stress (StressTest*). Não foram
+     executados nesta análise.
+
+
+================================================================================
+ 3. FUNCIONALIDADES PARCIAIS, PROBLEMAS E LIMITAÇÕES TÉCNICAS
+================================================================================
+
+Segurança e acesso
+  P-01 Credenciais padrão versionadas: auth.user=admin / auth.password=1234,
+       db.password=changeme em application-prod.properties e
+       application-docker.properties, além de MYSQL_PASSWORD no
+       docker-compose.yml. O admin inicial só é criado se não existir nenhum
+       ADMIN (WebUserService.afterStart): trocar a propriedade depois NÃO troca
+       a senha.
+  P-02 Um único papel (ADMIN). /manager/** exige ADMIN e /api/** só exige
+       "authenticated()", sem checagem de papel. Qualquer web_user com
+       api_password tem acesso total, inclusive a comandos OCPP (Reset,
+       UpdateFirmware etc.).
+  P-03 Não há tela para gerenciar web_user (operadores do painel). Os usuários
+       só podem ser criados pelo bootstrap ou direto no banco. O método
+       WebUserService.changePassword grava a senha recebida SEM aplicar hash
+       (WebUserRepositoryImpl.changePassword). Hoje não é chamado por nenhum
+       controller, mas é uma armadilha se for ligado à UI.
+  P-04 O endpoint SOAP só confere se o chargeBoxId existe e está ACCEPTED
+       (MessageHeaderInterceptor). Não há autenticação: quem souber o ID
+       pode enviar mensagens em nome da estação. OCPP 1.2/1.5 e SOAP vêm
+       habilitados por padrão.
+  P-05 Sem proteção contra força bruta ou rate limiting no login e na API,
+       sem 2FA, sem política de senha e sem trilha de auditoria das ações
+       administrativas.
+  P-06 Bibliotecas de frontend desatualizadas e com vulnerabilidades
+       conhecidas (jQuery 2.0.3, de 2013).
+  P-07 Upload multipart aceita até 1 GB (application.yml), o que é risco de
+       DoS no import de dados.
+  P-08 O manifest k8s passa credenciais do banco como build-args (ficam nas
+       camadas da imagem) e senhas em texto puro no Deployment. Não usa
+       Secret, não tem probes de liveness/readiness e roda com replicas=1.
+
+OCPP e operação
+  P-09 Transações órfãs: se a estação nunca enviar StopTransaction (falha,
+       reboot, perda de dados), a transação fica aberta para sempre. Só existe
+       parada manual (painel/API). Não há timeout nem conciliação automática.
+  P-10 Em startTransaction, o resultado de serviceValidator.validateStart() é
+       ignorado e a transação é gravada mesmo com idTag INVALID/BLOCKED. O
+       OCPP permite isso, mas para faturamento a transação precisa ser
+       sinalizada.
+  P-11 DataTransfer recebido da estação é sempre REJECTED (implementação
+       vazia). Recursos de fabricantes que dependem dele não funcionam.
+  P-12 TODO em CentralSystemService16_Service: meter values de paradas
+       inválidas são gravados do mesmo jeito que os válidos.
+  P-13 O TaskStore (histórico de comandos) fica só em memória, sem limite e
+       sem expiração: só é limpo manualmente (TaskController). Isso causa
+       crescimento contínuo de memória e perda do histórico no restart.
+  P-14 Reservas não têm status EXPIRED. O estado "ativo" é calculado pela data
+       de expiração nas consultas. [NÃO VALID.] Impacto em relatórios e
+       reutilização de reservationId.
+  P-15 PingTask tem um TODO no tratamento de falha do ping.
+  P-16 O status "offline" depende da sessão WebSocket ou do último heartbeat,
+       sem regra configurável de timeout e sem alerta além do e-mail de
+       desconexão.
+  P-17 Sem suporte a OCPP 2.0.1. A tabela evse_connector e a classe
+       Ocpp1ConnectorEvseBridge indicam uma preparação, mas não há stack 2.0.1.
+
+Escalabilidade e desempenho
+  P-18 Estado em memória no processo: SessionContextStoreImpl (sessões WS),
+       FutureResponseContextStoreImpl (respostas pendentes), TaskStoreImpl e
+       caches Guava. Com mais de uma instância, um comando pode cair num nó
+       que não tem a sessão da estação. Hoje o sistema só roda com 1 réplica.
+  P-19 connector_meter_value cresce sem limite (sem particionamento nem
+       retenção), o que degrada consultas de transações e relatórios ao longo
+       do tempo.
+  P-20 Sem métricas, health checks nem tracing (não há Actuator/Micrometer no
+       pom.xml).
+
+Build, deploy e qualidade
+  P-21 O build depende de um banco ativo (Flyway migrate + jOOQ codegen em
+       generate-sources). Isso complica CI, Docker e builds reprodutíveis.
+  P-22 O Dockerfile do fork não faz build (ver 1.5) e há arquivos .bak
+       versionados. Clone limpo + docker compose não funciona.
+  P-23 O CI (.github/workflows) é o do upstream. Não há pipeline de imagem,
+       scan de dependências nem deploy para homologação/produção.
+  P-24 Chamada externa ao GitHub para checar releases
+       (GithubReleaseCheckService), indesejada num produto comercial.
+
+Produto e negócio
+  P-25 Não existe tarifação, preço, pagamento, carteira, fatura, nota fiscal,
+       organização/CPO, local/site nem multi-tenancy (confirmado por busca no
+       código e no esquema).
+  P-26 O motorista não tem conta nem login: não há app/portal do usuário final.
+       O usuário OCPP é só um cadastro administrativo.
+  P-27 Relatórios limitados a um CSV de transações encerradas e contagens
+       simples. Não há energia/receita/utilização/disponibilidade por período.
+  P-28 A interface JSP só em inglês, não responsiva e sem mapa. O upstream tem
+       uma branch de migração para Thymeleaf
+       (origin/1973-migrate-server-side-views-from-jsp-to-thymeleaf),
+       [NÃO VALID.] cujo estado não foi avaliado.
+  P-29 Dados pessoais (nome, telefone, e-mail, endereço, nascimento, sexo) sem
+       mecanismos de LGPD: consentimento, exportação, anonimização e
+       retenção.
+
+
+================================================================================
+ 4. LACUNAS PARA O MERCADO (VISÃO POR ÁREA)
+================================================================================
+
+ Área                        | Situação atual                 | Necessário
+ ----------------------------+--------------------------------+---------------------------------------
+ Backend e APIs              | API parcial (tags, transações, | API completa (estações, usuários,
+                             | estatísticas, operações)       | locais, tarifas, reservas, perfis),
+                             |                                | webhooks, versionamento, paginação
+ Frontend e UX               | JSP + jQuery 2013, inglês      | Painel moderno pt-BR, responsivo,
+                             |                                | mapa; portal/app do motorista
+ OCPP e carregadores         | 1.2/1.5/1.6 sólido, comandos   | Validação em bancada, transações
+                             | manuais                        | órfãs, load balancing, firmware em
+                             |                                | massa, OCPP 2.0.1, ISO 15118
+ Segurança e acesso          | Papel único, senhas padrão,    | RBAC, segredos externos, TLS,
+                             | SOAP sem auth                  | rate limit, 2FA, auditoria, pentest
+ Usuários e clientes         | Cadastro administrativo        | Contas com login, organizações,
+                             |                                | frotas/B2B, LGPD
+ Tarifação e pagamentos      | Inexistente                    | Tarifas, carteira, gateway (Pix e
+                             |                                | cartão), recibos, NFS-e, estornos
+ Monitoramento e relatórios  | Dashboard simples, e-mail      | Métricas, alertas, relatórios
+                             |                                | operacionais e financeiros, BI
+ Escalabilidade              | 1 instância, estado em memória | Escala horizontal, barramento de
+                             |                                | mensagens, roteamento por estação
+ Banco de dados              | MySQL/MariaDB, sem retenção    | Backup, retenção/particionamento,
+                             |                                | réplicas, série temporal
+ Infra e deploy              | Docker/k8s básicos e quebrados | Build reprodutível, CI/CD, IaC,
+                             | no fork                        | ambientes, observabilidade
+ Testes e documentação       | Boa base de testes upstream    | Testes do fork no CI, E2E com
+                             | (não executada aqui)           | simulador, carga, docs pt-BR
+
+
+================================================================================
+ 5. ORGANIZAÇÃO DAS EQUIPES E CONVENÇÕES DAS TAREFAS
+================================================================================
+
+Equipes:
+  EQUIPE A - Plataforma, Segurança e Infraestrutura      (prefixo PLT)
+             Build, deploy, CI/CD, segredos, controle de acesso, observabilidade,
+             banco de dados (operação), escalabilidade.
+  EQUIPE B - Núcleo OCPP e Gestão de Carregadores        (prefixo OCP)
+             Protocolo, confiabilidade das sessões e transações, smart charging,
+             firmware, PKI de estações, novas versões do protocolo.
+  EQUIPE C - Negócio: Clientes, Tarifação e Pagamentos   (prefixo NEG)
+             Modelo comercial, contas, tarifas, carteira, gateway, fiscal,
+             LGPD, roaming.
+  EQUIPE D - Experiência: Frontend, APIs e Relatórios     (prefixo EXP)
+             API REST pública, painel do operador, app do motorista,
+             relatórios, notificações, documentação.
+
+Escala de complexidade (também usada como pontos de esforço relativo):
+  Baixa = 1   Média = 2   Alta = 3   Muito alta = 5
+
+Status atual possíveis:
+  Não iniciado | Parcial (há base no código) | Existe, precisa correção |
+  Existe, não validado
+
+Caminhos de arquivo relativos a src/main/java/de/rwth/idsg/steve/ quando
+começam por um pacote (ex.: service/...). Demais caminhos são relativos à raiz.
+
+
+================================================================================
+ 6. ETAPA 1 - MVP COMERCIAL
+================================================================================
+Objetivo: operar uma rede real de um único operador (CPO) com segurança,
+cobrança de recargas e um canal para o motorista iniciar e pagar a recarga.
+Premissa: uma instância por operador (sem multi-tenancy). Ver decisão D-01.
+
+------------------------------- EQUIPE A (PLT) ---------------------------------
+
+[PLT-01] Externalizar configuração e eliminar credenciais padrão
+  Descrição   : Ler todos os segredos de variáveis de ambiente ou de um secret
+                manager (DB, admin inicial, chave de API, keystore, CA). Remover
+                os valores padrão (1234, changeme) dos .properties e do compose.
+                Impedir a inicialização em perfil prod com senha fraca/padrão.
+                Documentar a rotação.
+  Status      : Existe, precisa correção (P-01, P-08)
+  Prioridade  : Crítica
+  Complexidade: Média (2)
+  Arquivos    : src/main/resources/application*.properties, application.yml,
+                config/SteveProperties.java, service/WebUserService.java,
+                docker-compose.yml, k8s/yaml/Deployment.yaml
+  Dependências: nenhuma
+  Conclusão   : Nenhum segredo no repositório (checagem automática no CI); a
+                aplicação recusa subir em prod com credencial padrão; o compose
+                e o k8s usam .env/Secret.
+
+[PLT-02] Build reprodutível sem banco e imagem Docker autossuficiente
+  Descrição   : Desacoplar o jOOQ codegen do banco ativo (Testcontainers no
+                build ou geração por DDL/Flyway em banco efêmero). Criar um
+                Dockerfile multi-stage (build com mvnw, runtime JRE, usuário
+                não-root). Remover Dockerfile.bak e mvnw.bak e o volume ".:/code"
+                do compose.
+  Status      : Existe, precisa correção (P-21, P-22)
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : pom.xml, Dockerfile, k8s/docker/Dockerfile, docker-compose.yml,
+                mvnw, .mvn/
+  Dependências: PLT-01
+  Conclusão   : "git clone && docker compose up" sobe o sistema sem passos
+                manuais; a imagem é construída no CI sem banco externo; o
+                container roda como não-root.
+
+[PLT-03] TLS obrigatório (HTTPS/WSS) e proxy reverso
+  Descrição   : Padronizar a terminação TLS (Nginx/Traefik/Ingress) com
+                certificados automáticos, encaminhar cabeçalhos
+                (protocol-header-from-proxy, client-cert-header-from-proxy para
+                perfil 3), HSTS e redirecionamento HTTP->HTTPS do painel.
+                Validar WSS com perfil 2 e mTLS com perfil 3.
+  Status      : Parcial (F-05: suporte existe, não validado com proxy)
+  Prioridade  : Crítica
+  Complexidade: Média (2)
+  Arquivos    : application.yml (server.ssl, steve.ocpp.security),
+                ocpp/ws/OcppWebSocketHandshakeHandler.java,
+                service/CertificateValidator.java, infra (novo)
+  Dependências: PLT-02
+  Conclusão   : Painel e API só via HTTPS; estação perfil 2 conecta via WSS
+                atrás do proxy; perfil 3 validado com certificado cliente;
+                SSL Labs nota A ou superior.
+
+[PLT-04] Hardening da aplicação web
+  Descrição   : Rate limiting e bloqueio por tentativas no login e na API;
+                política de senha; cabeçalhos de segurança (CSP, X-Frame-Options);
+                cookies Secure/HttpOnly/SameSite; timeout de sessão; reduzir o
+                limite de upload; atualizar jQuery/jQuery UI; desligar o
+                GithubReleaseCheckService em prod; scan OWASP de dependências.
+  Status      : Não iniciado (P-05, P-06, P-07, P-24)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : config/SecurityConfiguration.java, application.yml,
+                src/main/webapp/static/js/, service/GithubReleaseCheckService.java
+  Dependências: nenhuma
+  Conclusão   : OWASP ZAP baseline sem achados altos; 10 tentativas inválidas
+                bloqueiam a conta/IP temporariamente; nenhuma dependência com
+                CVE crítica conhecida.
+
+[PLT-05] RBAC e gestão de identidades (operadores e clientes finais)
+  Descrição   : (a) Papéis do painel/API: ADMIN, OPERADOR (opera estações),
+                FINANCEIRO, SUPORTE (leitura) e INTEGRACAO (API), com checagem
+                por endpoint em /manager e /api. (b) CRUD de web_user na UI,
+                troca de senha com hash (corrigir changePassword), geração e
+                rotação de credencial de API. (c) Autenticação de motoristas
+                (OAuth2/OIDC ou JWT próprio, cadastro, verificação de e-mail,
+                recuperação de senha), separada dos operadores.
+  Status      : Parcial (só ADMIN; P-02, P-03, P-26)
+  Prioridade  : Crítica
+  Complexidade: Muito alta (5)
+  Arquivos    : config/SecurityConfiguration.java,
+                config/ApiAuthenticationManager.java, service/WebUserService.java,
+                repository/impl/WebUserRepositoryImpl.java, web/api/*,
+                nova migração Flyway (papéis, conta de cliente)
+  Dependências: PLT-01
+  Conclusão   : Testes de autorização provam que cada papel acessa só o
+                permitido (incluindo /api/v1/operations); senhas sempre em
+                bcrypt; o motorista se cadastra e faz login sem acesso ao
+                painel.
+
+[PLT-06] Observabilidade básica
+  Descrição   : Spring Boot Actuator (health com DB e contagem de sessões WS,
+                readiness/liveness), métricas Micrometer/Prometheus (estações
+                conectadas, mensagens por tipo, latência, erros OCPP), logs
+                JSON com chargeBoxId/MDC, painel Grafana e alertas mínimos.
+  Status      : Não iniciado (P-20)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : pom.xml, application.yml, logback-spring*.xml,
+                ocpp/ws/WebSocketEndpoint.java, ocpp/ws/pipeline/*
+  Dependências: PLT-02
+  Conclusão   : /actuator/health usado pelos probes; dashboard com as métricas
+                acima; alerta quando o banco cai ou quando as estações
+                conectadas caem mais de X%.
+
+[PLT-07] Backup, restauração e operação do banco
+  Descrição   : Backup automatizado (dump + binlog/PITR), retenção, teste
+                periódico de restauração, usuário de banco com privilégio
+                mínimo para a aplicação (sem GRANT ALL), timezone UTC garantido.
+  Status      : Não iniciado
+  Prioridade  : Crítica
+  Complexidade: Baixa (1)
+  Arquivos    : infra (novo), docker-compose.yml, README/documentação
+  Dependências: PLT-02
+  Conclusão   : Restauração testada e documentada com RPO <= 15 min e RTO <= 1 h.
+
+[PLT-08] CI/CD do fork
+  Descrição   : Adaptar .github/workflows ao repositório do fork: build, testes
+                unitários e de integração (Testcontainers), Checkstyle, PMD,
+                SpotBugs, scan de dependências e de imagem (Trivy), publicação
+                da imagem no registry e deploy automático em homologação.
+  Status      : Parcial (CI do upstream; P-23)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : .github/workflows/main.yml, review.yml, pom.xml
+  Dependências: PLT-02
+  Conclusão   : Todo PR roda o pipeline verde obrigatório; merge na main gera
+                imagem versionada e deploy em homologação.
+
+------------------------------- EQUIPE B (OCP) ---------------------------------
+
+[OCP-01] Validação em bancada com carregadores reais e simulador
+  Descrição   : Montar a bancada com os modelos-alvo e um simulador OCPP 1.6J.
+                Executar o roteiro: Boot (Accepted/Pending/Rejected), Heartbeat,
+                Authorize, Start/Stop, MeterValues, StatusNotification,
+                RemoteStart/Stop, Reset, Unlock, ChangeConfiguration,
+                TriggerMessage, perfis de segurança 1 a 3. Publicar a matriz de
+                compatibilidade e os bugs encontrados.
+  Status      : Existe, não validado
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : ocpp/**, service/CentralSystemService16_Service.java,
+                src/test/.../certification/ocpp16/*
+  Dependências: PLT-03 (para perfis 2/3; o resto pode começar já)
+  Conclusão   : Roteiro aprovado em pelo menos 2 modelos comerciais de
+                carregador; bugs críticos corrigidos ou registrados.
+
+[OCP-02] Transações órfãs e conciliação
+  Descrição   : Job que detecta transações sem Stop (estação offline/rebootou,
+                conector Available sem stop, tempo máximo excedido) e as
+                encerra com o último meter value conhecido (eventActor
+                específico), marcando-as para revisão. Tratar o reenvio tardio
+                de StopTransaction pela fila offline da estação.
+  Status      : Parcial (só parada manual; P-09)
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : service/TransactionService.java,
+                service/CentralSystemService16_Service.java,
+                repository/impl/TransactionRepositoryImpl.java,
+                utils/TransactionStopServiceHelper.java, migração Flyway
+  Dependências: OCP-07
+  Conclusão   : Nenhuma transação fica aberta além do limite configurado;
+                o stop tardio da estação concilia sem duplicar; há testes de
+                integração dos cenários.
+
+[OCP-03] Sinalizar transações não autorizadas
+  Descrição   : Usar o resultado de validateStart() e o IdTagInfo devolvido para
+                gravar o status de autorização na transação. Opcionalmente,
+                enviar RemoteStop para transações iniciadas com tag
+                INVALID/BLOCKED (configurável).
+  Status      : Existe, precisa correção (P-10)
+  Prioridade  : Alta
+  Complexidade: Baixa (1)
+  Arquivos    : service/CentralSystemService16_Service.java,
+                service/CentralSystemService16_ServiceValidator.java,
+                repository/impl/OcppServerRepositoryImpl.java
+  Dependências: nenhuma
+  Conclusão   : Toda transação tem o status de autorização persistido; o
+                faturamento (NEG-02) pode excluir ou tratar essas transações.
+
+[OCP-04] Histórico persistente de comandos e limpeza do TaskStore
+  Descrição   : Persistir requisição/resposta de cada comando enviado (quem,
+                quando, estação, resultado) e expirar automaticamente as tarefas
+                da memória (TTL e tamanho máximo).
+  Status      : Existe, precisa correção (P-13)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : repository/impl/TaskStoreImpl.java, ocpp/CommunicationTask.java,
+                web/controller/TaskController.java, migração Flyway
+  Dependências: nenhuma (o autor da ação vem de PLT-05 quando disponível)
+  Conclusão   : Memória estável num teste de 24 h com comandos contínuos; o
+                histórico continua consultável após restart.
+
+[OCP-05] Disponibilidade de estações e alertas operacionais
+  Descrição   : Regra de online/offline (sessão WS + timeout de heartbeat
+                configurável, também para SOAP), registro de períodos offline
+                (base para uptime/SLA), alertas de estação offline, conector
+                Faulted e erro recorrente. Tratar a falha no PingTask (TODO).
+  Status      : Parcial (P-15, P-16)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : ocpp/ws/SessionContextStoreImpl.java, ocpp/ws/PingTask.java,
+                service/NotificationService.java, repository/ChargePointRepository.java,
+                migração Flyway
+  Dependências: nenhuma
+  Conclusão   : O status mostrado bate com a realidade em testes de queda de
+                rede; o alerta chega em menos de 5 min; o uptime por estação é
+                calculável.
+
+[OCP-06] Segurança da comunicação com estações
+  Descrição   : Perfil seguro por padrão: desabilitar SOAP e OCPP 1.2/1.5 em
+                prod salvo exceção explícita; exigir perfil >= 1 para novas
+                estações; para SOAP legado, IP allowlist ou mTLS. Revisar o
+                auto-registro (manter desligado) e limitar tentativas de
+                handshake por IP.
+  Status      : Existe, precisa correção (P-04)
+  Prioridade  : Crítica
+  Complexidade: Média (2)
+  Arquivos    : application.yml (enabled-protocols),
+                ocpp/soap/MessageHeaderInterceptor.java,
+                ocpp/ws/OcppWebSocketHandshakeHandler.java,
+                web/validation/SecurityProfileValidator.java
+  Dependências: PLT-03
+  Conclusão   : Teste prova que uma mensagem forjada com chargeBoxId válido é
+                rejeitada na configuração padrão.
+
+[OCP-07] Medição confiável de energia por transação
+  Descrição   : Normalizar unidades (Wh/kWh) e measurands (Energy.Active.Import
+                .Register, Power, SoC); calcular e persistir a energia
+                entregue por transação (stop - start, com fallback para o
+                último meter value); tratar meter values de paradas inválidas
+                (TODO P-12); detectar leituras regressivas ou absurdas.
+  Status      : Parcial (cálculo apenas na exibição; P-12)
+  Prioridade  : Crítica
+  Complexidade: Média (2)
+  Arquivos    : repository/impl/TransactionRepositoryImpl.java,
+                repository/impl/OcppServerRepositoryImpl.java,
+                utils/TransactionStopServiceHelper.java,
+                service/CentralSystemService16_Service.java
+  Dependências: nenhuma
+  Conclusão   : Toda transação encerrada tem kWh persistido; testes cobrem
+                kWh/Wh, decimais e reset de medidor.
+
+[OCP-08] Testes E2E OCPP no CI
+  Descrição   : Suíte automatizada com simulador de estação (reaproveitar
+                OcppJsonChargePoint e os testes de certificação) cobrindo o
+                ciclo completo de recarga, rodando no pipeline.
+  Status      : Parcial (base de testes upstream, não executada)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : src/test/java/de/rwth/idsg/steve/utils/OcppJsonChargePoint.java,
+                src/test/.../certification/**, .github/workflows
+  Dependências: PLT-02, PLT-08
+  Conclusão   : O ciclo Boot -> Authorize -> Start -> MeterValues -> Stop roda
+                verde no CI a cada PR.
+
+------------------------------- EQUIPE C (NEG) ---------------------------------
+
+[NEG-01] Modelo de domínio comercial (operador, locais, estações)
+  Descrição   : Criar as entidades Operador (dados fiscais), Local/Site
+                (endereço, horário, fotos, acesso público/privado) e associar
+                charge_box -> local. Base para tarifas, relatórios, mapa e
+                futura multi-tenancy (incluir a coluna de tenant já agora).
+  Status      : Não iniciado (P-25)
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : nova migração Flyway, novos repository/service,
+                repository/impl/ChargePointRepositoryImpl.java, address
+  Dependências: nenhuma
+  Conclusão   : Migração aplicada sem quebrar dados existentes; CRUD via
+                serviço com testes; cada estação pertence a um local.
+
+[NEG-02] Motor de tarifação (versão MVP)
+  Descrição   : Tarifas com preço por kWh, por minuto, taxa fixa por sessão e
+                taxa de ociosidade simples; vinculadas a local/estação/conector;
+                cálculo do custo no encerramento (listener de
+                OcppTransactionEnded e das paradas do OCP-02); snapshot da tarifa
+                gravado na transação; arredondamento e moeda (BRL).
+  Status      : Não iniciado (P-25)
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : novo pacote billing/, migração Flyway,
+                service/notification/OcppTransactionEnded.java (consumo)
+  Dependências: NEG-01, OCP-07, OCP-02, OCP-03
+  Conclusão   : Testes de cálculo com casos reais (kWh, tempo, ociosidade);
+                todo stop gera custo; mudar a tarifa não altera transações
+                passadas.
+
+[NEG-03] Contas de cliente, carteira e autorização por crédito
+  Descrição   : Conta de cliente ligada ao usuário OCPP e às suas tags;
+                carteira pré-paga com extrato (lançamentos imutáveis); nova
+                implementação de AuthTagService que, além das regras atuais,
+                nega Authorize/Start sem saldo mínimo; RemoteStart pelo app
+                vinculado à conta.
+  Status      : Parcial (user/user_ocpp_tag existem; sem conta financeira)
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : service/AuthTagService.java, service/AuthTagServiceLocal.java,
+                service/UserService.java, repository/impl/UserRepositoryImpl.java,
+                migração Flyway
+  Dependências: NEG-01, PLT-05 (identidade do motorista)
+  Conclusão   : Sem saldo, a recarga é recusada (Authorize retorna status
+                adequado); o débito ao fim da sessão bate com o NEG-02; o
+                extrato é consistente sob concorrência.
+
+[NEG-04] Integração com gateway de pagamento
+  Descrição   : Integrar um gateway brasileiro (ex.: Pix e cartão) para
+                recarga de carteira e/ou pré-autorização + captura por sessão;
+                webhooks idempotentes e assinados; conciliação diária; nenhum
+                dado de cartão trafega ou é armazenado no sistema
+                (tokenização do gateway, escopo PCI mínimo).
+  Status      : Não iniciado (P-25)
+  Prioridade  : Crítica
+  Complexidade: Muito alta (5)
+  Arquivos    : novo pacote payment/, migração Flyway, configuração de segredos
+  Dependências: NEG-03, PLT-01
+  Conclusão   : Fluxos de Pix e cartão aprovados em sandbox e em produção
+                controlada; webhook duplicado não credita duas vezes; o
+                relatório de conciliação fecha com o gateway.
+
+[NEG-05] LGPD - requisitos mínimos
+  Descrição   : Registrar a base legal e o consentimento; minimizar campos
+                (sexo e nascimento opcionais ou removidos); permitir exportar e
+                excluir/anonimizar dados do titular preservando os registros
+                fiscais; política de privacidade; mascarar dados pessoais nos
+                logs.
+  Status      : Não iniciado (P-29)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : web/dto/UserForm.java, repository/impl/UserRepositoryImpl.java,
+                logback-spring*.xml, migração Flyway
+  Dependências: NEG-03
+  Conclusão   : Pedido de exclusão processado de ponta a ponta com teste; logs
+                sem e-mail/telefone em claro.
+
+------------------------------- EQUIPE D (EXP) ---------------------------------
+
+[EXP-01] API REST v1 completa
+  Descrição   : Completar a API: estações (CRUD, status, conectores), locais,
+                usuários/clientes, reservas, perfis de carga, tarifas e
+                transações do cliente; paginação e filtros padronizados;
+                erros RFC 7807; OpenAPI publicado; checagem de papel (PLT-05).
+  Status      : Parcial (só tags, transações, estatísticas e operações)
+  Prioridade  : Crítica
+  Complexidade: Alta (3)
+  Arquivos    : web/api/*, web/dto/*, config/ApiDocsConfiguration.java,
+                api-docs.json
+  Dependências: PLT-05, NEG-01 (locais), NEG-02 (tarifas)
+  Conclusão   : Todos os recursos acima têm testes MockMvc; o OpenAPI gerado
+                no CI fica sem diferenças em relação ao versionado.
+
+[EXP-02] Painel do operador para o MVP (pt-BR)
+  Descrição   : Internacionalizar o painel (pt-BR padrão, inglês opcional) e
+                criar as telas novas: locais, tarifas, clientes/carteiras,
+                pagamentos e gestão de operadores (PLT-05). Adicionar mapa de
+                estações e um dashboard com status em tempo quase real. Pode
+                partir dos JSPs ou da branch Thymeleaf do upstream, conforme
+                decisão D-02.
+  Status      : Parcial (painel JSP só em inglês; P-28)
+  Prioridade  : Alta
+  Complexidade: Alta (3)
+  Arquivos    : src/main/webapp/WEB-INF/views/**, web/controller/**,
+                src/main/webapp/static/**
+  Dependências: NEG-01, NEG-02, NEG-03, PLT-05
+  Conclusão   : Um operador cadastra local, estação e tarifa e consulta uma
+                recarga cobrada sem usar o banco direto; textos 100% em pt-BR.
+
+[EXP-03] Portal/app do motorista (PWA) - MVP
+  Descrição   : Web app responsivo instalável: cadastro e login (PLT-05), mapa e
+                lista de estações com disponibilidade e preço, iniciar recarga
+                por QR code no conector (RemoteStart), acompanhar a sessão
+                (kWh, tempo, custo parcial), parar, histórico, recarga da
+                carteira (NEG-04) e recibos.
+  Status      : Não iniciado (P-26)
+  Prioridade  : Crítica
+  Complexidade: Muito alta (5)
+  Arquivos    : novo módulo frontend (ex.: /frontend-driver), endpoints em
+                web/api/
+  Dependências: EXP-01, NEG-03, NEG-04, PLT-05, OCP-01
+  Conclusão   : Um usuário novo se cadastra, coloca crédito, inicia por QR
+                code, recarrega e recebe recibo em um carregador real da
+                bancada.
+
+[EXP-04] Relatórios operacionais e financeiros básicos
+  Descrição   : Energia (kWh), número de sessões, receita, ticket médio,
+                utilização por estação/local/período e exportação CSV/XLSX.
+                Substitui o CSV atual de TransactionReportService.
+  Status      : Parcial (CSV de transações encerradas; P-27)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : service/TransactionReportService.java,
+                repository/impl/TransactionRepositoryImpl.java,
+                web/api/StatisticsRestController.java, views
+  Dependências: OCP-07, NEG-02
+  Conclusão   : Os números do relatório batem com a soma das transações num
+                conjunto de teste; um mês de dados é gerado em menos de 5 s.
+
+[EXP-05] Recibos e extratos ao cliente
+  Descrição   : Recibo por sessão (local, estação, início/fim, kWh, tarifa,
+                valor, pagamento) em PDF/e-mail; extrato mensal da carteira;
+                templates em pt-BR.
+  Status      : Não iniciado
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : service/MailServiceDefault.java (envio), novo serviço de
+                documentos
+  Dependências: NEG-02, NEG-04
+  Conclusão   : Toda sessão paga gera recibo enviado e disponível no app.
+
+[EXP-06] Documentação do MVP
+  Descrição   : Manual do operador (pt-BR), guia de instalação e configuração
+                de carregadores, runbook de operação (incidentes, backup,
+                rotação de segredos) e guia da API.
+  Status      : Parcial (README e wiki upstream em inglês)
+  Prioridade  : Média
+  Complexidade: Baixa (1)
+  Arquivos    : README.md, docs/ (novo)
+  Dependências: acompanha as demais tarefas
+  Conclusão   : Uma pessoa nova instala e configura uma estação seguindo
+                apenas a documentação.
+
+
+================================================================================
+ 7. ETAPA 2 - PRODUTO COMPLETO PARA O MERCADO
+================================================================================
+Objetivo: vender para vários clientes (SaaS multi-operador), com recursos
+fiscais, B2B, smart charging e um painel moderno.
+
+------------------------------- EQUIPE A (PLT) ---------------------------------
+
+[PLT-09] Multi-tenancy (vários operadores na mesma instância)
+  Descrição   : Isolamento por tenant em todas as consultas jOOQ (filtro
+                obrigatório ou RLS lógico), papéis por tenant, estações/tags/
+                usuários únicos por tenant, um superadministrador da
+                plataforma e testes de vazamento entre tenants.
+  Status      : Não iniciado
+  Prioridade  : Alta (Crítica se a decisão D-01 for SaaS desde o início)
+  Complexidade: Muito alta (5)
+  Arquivos    : repository/impl/*, config/SecurityConfiguration.java,
+                migração Flyway, web/api/*
+  Dependências: NEG-01, PLT-05
+  Conclusão   : Suíte de testes prova que nenhum endpoint/consulta devolve
+                dados de outro tenant.
+
+[PLT-10] Trilha de auditoria
+  Descrição   : Registro imutável de ações administrativas e financeiras (quem,
+                o quê, quando, antes/depois), incluindo comandos OCPP (integra
+                com OCP-04), com tela de consulta.
+  Status      : Não iniciado (P-05)
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : novo pacote audit/, web/controller/*, web/api/*
+  Dependências: PLT-05, OCP-04
+  Conclusão   : 100% das operações de escrita do painel e da API geram evento
+                de auditoria (teste automatizado).
+
+[PLT-11] 2FA e SSO para operadores
+  Descrição   : TOTP para o painel (obrigatório para ADMIN e FINANCEIRO) e SSO
+                OIDC opcional (Google/Microsoft) para clientes corporativos.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : config/SecurityConfiguration.java, service/WebUserService.java
+  Dependências: PLT-05
+  Conclusão   : Login de ADMIN sem segundo fator é impossível.
+
+[PLT-12] Retenção e desempenho do banco
+  Descrição   : Particionar ou arquivar connector_meter_value e eventos;
+                política de retenção configurável; revisar índices pelas
+                consultas reais (slow query log); pool de conexões dimensionado.
+  Status      : Não iniciado (P-19)
+  Prioridade  : Alta
+  Complexidade: Alta (3)
+  Arquivos    : migração Flyway, repository/impl/TransactionRepositoryImpl.java,
+                repository/impl/OcppServerRepositoryImpl.java
+  Dependências: PLT-06 (métricas para medir)
+  Conclusão   : Consultas de transação/relatório com p95 < 500 ms numa base
+                com 12 meses simulados de 500 estações.
+
+[PLT-13] Pentest externo e correções
+  Descrição   : Teste de intrusão independente (web, API, OCPP/WebSocket,
+                infraestrutura) e correção dos achados.
+  Status      : Não iniciado
+  Prioridade  : Alta
+  Complexidade: Média (2)
+  Arquivos    : transversal
+  Dependências: Etapa 1 concluída
+  Conclusão   : Nenhum achado crítico ou alto em aberto.
+
+------------------------------- EQUIPE B (OCP) ---------------------------------
+
+[OCP-09] Gerenciamento dinâmico de carga por local (load balancing)
+  Descrição   : Limite de potência por local/circuito; distribuição dinâmica
+                entre conectores ativos (igualitária/prioridade) enviando
+                TxProfile/TxDefaultProfile automaticamente; reação a início/fim
+                de sessão e a falhas; agenda por horário.
+  Status      : Parcial (perfis manuais existem; F-10)
+  Prioridade  : Alta
+  Complexidade: Muito alta (5)
+  Arquivos    : ocpp/task/SetChargingProfileTask*.java,
+                repository/impl/ChargingProfileRepositoryImpl.java,
+                novo serviço smartcharging/
+  Dependências: NEG-01 (local), OCP-01, OCP-05
+  Conclusão   : Na bancada com 3+ conectores, a soma da potência nunca excede
+                o limite do local e a redistribuição ocorre em menos de 30 s.
+
+[OCP-10] Gestão de frota de carregadores (firmware e configuração em massa)
+  Descrição   : Campanhas de UpdateFirmware/SignedUpdateFirmware por
+                modelo/local com acompanhamento e rollback; templates de
+                configuração (ChangeConfiguration em lote) e detecção de desvio
+                (GetConfiguration periódico).
+  Status      : Parcial (comandos individuais existem; F-03, F-11)
+  Prioridade  : Média
+  Complexidade: Alta (3)
+  Arquivos    : ocpp/task/UpdateFirmwareTask.java, SignedUpdateFirmwareTask.java,
+                ChangeConfigurationTask.java, service/ChargePointConfigUpdater.java
+  Dependências: OCP-04
+  Conclusão   : Campanha em 20 estações simuladas com relatório de sucesso e
+                falha por estação.
+
+[OCP-11] PKI de produção para perfil 3 e Plug & Charge futuro
+  Descrição   : Integrar a assinatura de CSR a uma CA gerenciada (HSM/KMS ou CA
+                externa via provider), renovar e revogar certificados de
+                estação, alertar vencimentos, instalar a raiz CSMS nas
+                estações.
+  Status      : Parcial (provider local existe; F-05)
+  Prioridade  : Média
+  Complexidade: Alta (3)
+  Arquivos    : service/CertificateSigningService*.java,
+                service/CertificateValidator.java, utils/CertificateUtils.java
+  Dependências: PLT-03, PLT-01
+  Conclusão   : A chave da CA não fica em arquivo de propriedades; a renovação
+                automática foi testada em bancada.
+
+[OCP-12] Framework de DataTransfer por fabricante
+  Descrição   : Registro de handlers por vendorId/messageId para DataTransfer
+                recebido, com resposta Accepted/UnknownVendorId adequada e
+                persistência.
+  Status      : Existe, precisa correção (sempre REJECTED; P-11)
+  Prioridade  : Baixa
+  Complexidade: Média (2)
+  Arquivos    : service/CentralSystemService16_Service.java
+  Dependências: OCP-01 (saber quais fabricantes precisam)
+  Conclusão   : Pelo menos um caso real de fabricante tratado com teste.
+
+[OCP-13] Reservas pelo app e expiração ativa
+  Descrição   : Status EXPIRED com job de expiração, reserva iniciada pelo app
+                com cobrança opcional (NEG), notificação ao usuário,
+                tratamento de reservationId.
+  Status      : Parcial (F-09; P-14)
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : repository/ReservationStatus.java,
+                repository/impl/ReservationRepositoryImpl.java,
+                ocpp/task/ReserveNowTask.java
+  Dependências: EXP-03
+  Conclusão   : A reserva expira, é liberada e aparece corretamente nos
+                relatórios.
+
+[OCP-14] Prontidão para certificação OCPP 1.6 (OCA/OCTT)
+  Descrição   : Rodar o OCTT contra este fork (Core + Smart Charging +
+                Security), corrigir divergências (octt-quirks-enabled) e
+                preparar a documentação de certificação.
+  Status      : Parcial (testes de certificação existem; não validado)
+  Prioridade  : Média
+  Complexidade: Alta (3)
+  Arquivos    : src/test/.../certification/ocpp16/*, ocpp/**
+  Dependências: OCP-01, OCP-06, OCP-11
+  Conclusão   : Relatório OCTT sem falhas nos perfis-alvo.
+
+------------------------------- EQUIPE C (NEG) ---------------------------------
+
+[NEG-06] Emissão fiscal (NFS-e / NF-e) e regras tributárias
+  Descrição   : Integrar um emissor de notas (API de terceiros) para recargas e
+                assinaturas; dados fiscais do operador e do cliente; regras por
+                município; cancelamento.
+  Status      : Não iniciado
+  Prioridade  : Alta
+  Complexidade: Alta (3)
+  Arquivos    : novo pacote fiscal/, migração Flyway
+  Dependências: NEG-02, NEG-04
+  Conclusão   : Nota emitida automaticamente para sessões pagas em homologação
+                da prefeitura/SEFAZ escolhida.
+
+[NEG-07] Tarifas avançadas e promoções
+  Descrição   : Tarifas por faixa horária/dia, por grupo de cliente, por
+                potência; taxa de ociosidade com carência; cupons, descontos e
+                gratuidade; simulação de preço antes de iniciar.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Alta (3)
+  Arquivos    : billing/
+  Dependências: NEG-02
+  Conclusão   : Bateria de testes de cálculo cobrindo combinações; preço
+                simulado igual ao cobrado.
+
+[NEG-08] Clientes corporativos e frotas (B2B)
+  Descrição   : Empresa cliente com várias tags/motoristas (aproveitar
+                parentIdTag), limites e centros de custo, faturamento pós-pago
+                consolidado mensal, portal do gestor de frota.
+  Status      : Parcial (parentIdTag existe; F-06)
+  Prioridade  : Alta
+  Complexidade: Alta (3)
+  Arquivos    : service/OcppTagService.java, billing/, migração Flyway
+  Dependências: NEG-03, NEG-06
+  Conclusão   : Fatura mensal consolidada correta para uma frota de teste.
+
+[NEG-09] Estornos, reembolsos e disputas
+  Descrição   : Fluxo de estorno total/parcial com aprovação (papel
+                FINANCEIRO), ajuste de sessão contestada, registro na carteira e
+                no gateway.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : payment/, billing/
+  Dependências: NEG-04, PLT-10
+  Conclusão   : O estorno reflete no gateway, na carteira e na auditoria.
+
+[NEG-10] LGPD completa
+  Descrição   : Portal do titular, prazos de retenção por categoria, relatório
+                de impacto (RIPD), registro de operações e encarregado (DPO).
+  Status      : Parcial (após NEG-05)
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : transversal
+  Dependências: NEG-05, PLT-10
+  Conclusão   : Revisão jurídica aprovada.
+
+[NEG-11] Planos e assinaturas
+  Descrição   : Planos mensais para motoristas (franquia de kWh, desconto) e
+                planos SaaS para operadores (cobrança por estação ativa).
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Média (2)
+  Arquivos    : billing/, payment/
+  Dependências: NEG-04, PLT-09 (para o plano de operador)
+  Conclusão   : Cobrança recorrente automática com teste de renovação e falha.
+
+------------------------------- EQUIPE D (EXP) ---------------------------------
+
+[EXP-07] Novo painel do operador (SPA)
+  Descrição   : Substituir os JSPs por um frontend moderno (ex.: React/Vue +
+                design system) consumindo a API v1; responsivo, acessível,
+                com dark mode e pt-BR/en/es.
+  Status      : Não iniciado
+  Prioridade  : Alta
+  Complexidade: Muito alta (5)
+  Arquivos    : novo módulo frontend-operator/, src/main/webapp (desativação)
+  Dependências: EXP-01, PLT-05, PLT-09
+  Conclusão   : Paridade funcional com o painel JSP e com as telas do EXP-02;
+                JSPs desligados.
+
+[EXP-08] App do motorista completo
+  Descrição   : Evoluir o PWA (ou app nativo/híbrido): push, favoritos,
+                filtros por conector/potência, reservas (OCP-13), planos,
+                avaliações de local e suporte in-app.
+  Status      : Parcial (após EXP-03)
+  Prioridade  : Alta
+  Complexidade: Alta (3)
+  Arquivos    : frontend-driver/
+  Dependências: EXP-03, OCP-13, NEG-07
+  Conclusão   : Publicado nas lojas (se nativo) ou PWA com Lighthouse >= 90.
+
+[EXP-09] Atualização em tempo real no painel e no app
+  Descrição   : Canal WebSocket/SSE para o navegador com status de conectores e
+                da sessão, alimentado pelos eventos internos
+                (OcppStationStatusUpdate, OcppTransaction*).
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : service/notification/*, nova configuração de WebSocket de UI
+  Dependências: EXP-07
+  Conclusão   : A mudança de status aparece na tela em menos de 2 s.
+
+[EXP-10] Webhooks para integrações
+  Descrição   : Assinatura de eventos (estação offline, sessão iniciada/
+                encerrada, pagamento) com assinatura HMAC, retentativas e log de
+                entregas.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : novo pacote webhook/, service/notification/*
+  Dependências: EXP-01
+  Conclusão   : Entrega garantida com retry testado e assinatura verificável.
+
+[EXP-11] Notificações multicanal
+  Descrição   : Além do e-mail (MailServiceDefault): push, SMS e WhatsApp, com
+                templates pt-BR por evento e preferências por usuário.
+  Status      : Parcial (só e-mail; F-12)
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : service/NotificationService.java,
+                service/NotificationServiceForUser.java, service/MailService*.java
+  Dependências: EXP-03
+  Conclusão   : O usuário recebe o aviso de fim de recarga no canal escolhido.
+
+[EXP-12] Relatórios avançados e SLA
+  Descrição   : Uptime por estação (do OCP-05), falhas por modelo, receita por
+                tarifa/cliente, relatórios agendados por e-mail e exportação
+                para contabilidade.
+  Status      : Parcial (após EXP-04)
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : service/TransactionReportService.java, novos relatórios
+  Dependências: EXP-04, OCP-05, NEG-06
+  Conclusão   : Relatório de SLA mensal gerado automaticamente.
+
+
+================================================================================
+ 8. ETAPA 3 - MELHORIAS AVANÇADAS E ESCALABILIDADE
+================================================================================
+Objetivo: dezenas de milhares de estações, alta disponibilidade, protocolos
+novos e interoperabilidade.
+
+------------------------------- EQUIPE A (PLT) ---------------------------------
+
+[PLT-14] Escalonamento horizontal da camada OCPP
+  Descrição   : Várias réplicas com afinidade por chargeBoxId (sticky no
+                balanceador ou gateway OCPP dedicado), registro distribuído de
+                "qual nó tem a sessão" (Redis) e roteamento de comandos entre nós
+                via barramento (Redis Streams/Kafka), usando as interfaces de
+                messaging/. Respostas pendentes e TaskStore saem da memória
+                local.
+  Status      : Não iniciado (P-18); messaging/ é o ponto de extensão
+  Prioridade  : Alta
+  Complexidade: Muito alta (5)
+  Arquivos    : ocpp/ws/SessionContextStoreImpl.java,
+                ocpp/ws/FutureResponseContextStoreImpl.java,
+                repository/impl/TaskStoreImpl.java, messaging/*,
+                config/MessagingConfiguration.java, k8s/
+  Dependências: OCP-04, PLT-06, PLT-12
+  Conclusão   : Com 3 réplicas, derrubar uma não perde comandos; as estações
+                reconectam e o comando chega ao nó certo; teste de carga com
+                10.000 estações simuladas.
+
+[PLT-15] Alta disponibilidade e dados em escala
+  Descrição   : Banco gerenciado com réplica e failover, réplicas de leitura
+                para relatórios, séries temporais (meter values) num
+                armazenamento dedicado (TimescaleDB/ClickHouse) se necessário.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Alta (3)
+  Arquivos    : repository/impl/*, infra
+  Dependências: PLT-12
+  Conclusão   : Failover do banco sem perda de transações em teste controlado.
+
+[PLT-16] Recuperação de desastre e infraestrutura como código
+  Descrição   : Terraform/Helm para todos os ambientes, DR em outra
+                zona/região, testes de DR semestrais.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Alta (3)
+  Arquivos    : k8s/ (substituir por Helm), infra/
+  Dependências: PLT-14, PLT-15
+  Conclusão   : Ambiente completo recriado do zero via código em menos de 2 h.
+
+[PLT-17] Testes de carga contínuos e planejamento de capacidade
+  Descrição   : Evoluir StressTest*/StressTester para uma suíte periódica
+                (ex.: Gatling/k6 com simulador OCPP) com metas por versão.
+  Status      : Parcial (testes de stress existem)
+  Prioridade  : Média
+  Complexidade: Média (2)
+  Arquivos    : src/test/java/de/rwth/idsg/steve/StressTest*.java,
+                utils/StressTester.java
+  Dependências: PLT-14
+  Conclusão   : Relatório de capacidade publicado a cada release.
+
+------------------------------- EQUIPE B (OCP) ---------------------------------
+
+[OCP-15] Suporte a OCPP 2.0.1
+  Descrição   : Nova pilha 2.0.1 (JSON): modelo de dispositivo, EVSE,
+                TransactionEvent, Security/Smart Charging; mapeamento para o
+                domínio comum (evse_connector já existe como base).
+  Status      : Não iniciado (P-17)
+  Prioridade  : Alta
+  Complexidade: Muito alta (5)
+  Arquivos    : ocpp/ (novo ocpp201/), repository/impl/Ocpp1ConnectorEvseBridge.java,
+                ocpp/OcppVersion.java
+  Dependências: OCP-01, OCP-04, OCP-07
+  Conclusão   : Ciclo completo de recarga com uma estação 2.0.1 real e testes
+                OCTT 2.0.1 dos perfis básicos.
+
+[OCP-16] Plug & Charge (ISO 15118)
+  Descrição   : Fluxos de certificado de contrato via OCPP (1.6 com extensão
+                ou 2.0.1), integração com PKI V2G e autorização sem tag.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Muito alta (5)
+  Arquivos    : ocpp201/, service/Certificate*
+  Dependências: OCP-15, OCP-11
+  Conclusão   : Sessão Plug & Charge concluída com veículo/simulador
+                compatível.
+
+[OCP-17] Diagnóstico e manutenção preditiva
+  Descrição   : Análise de StatusNotification/erros/SecurityEvents por modelo,
+                detecção de padrões e abertura automática de chamados de
+                manutenção.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Média (2)
+  Arquivos    : repository/impl/EventRepositoryImpl.java, novo serviço
+  Dependências: OCP-05, EXP-12
+  Conclusão   : Alerta preditivo validado com dados históricos.
+
+------------------------------- EQUIPE C (NEG) ---------------------------------
+
+[NEG-12] Roaming OCPI 2.2.1 (papel CPO)
+  Descrição   : Módulos Locations, Sessions, CDRs, Tariffs, Tokens e Commands;
+                conexão com hubs/eMSPs; liquidação entre parceiros.
+  Status      : Não iniciado
+  Prioridade  : Média
+  Complexidade: Muito alta (5)
+  Arquivos    : novo módulo ocpi/
+  Dependências: NEG-01, NEG-02, EXP-01, OCP-07
+  Conclusão   : Teste de interoperabilidade com um hub ou parceiro real.
+
+[NEG-13] Preço dinâmico
+  Descrição   : Preço ajustado por demanda, ocupação, custo de energia e
+                horário, com limites e comunicação prévia ao cliente.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Alta (3)
+  Arquivos    : billing/
+  Dependências: NEG-07, EXP-12
+  Conclusão   : Experimento A/B controlado com relatório de receita.
+
+[NEG-14] Integração com o mercado de energia
+  Descrição   : Tarifa de energia do contrato do operador, resposta à demanda
+                (OpenADR) acoplada ao OCP-09, geração local/baterias.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Alta (3)
+  Arquivos    : smartcharging/, billing/
+  Dependências: OCP-09
+  Conclusão   : Redução de pico comprovada num local piloto.
+
+[NEG-15] White-label comercial / revenda
+  Descrição   : Modelo de revenda (operador parceiro com marca própria),
+                comissionamento e split de pagamento entre operador e dono do
+                local.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Média (2)
+  Arquivos    : billing/, payment/
+  Dependências: PLT-09, NEG-04
+  Conclusão   : Split automático conciliado no gateway.
+
+------------------------------- EQUIPE D (EXP) ---------------------------------
+
+[EXP-13] BI e analytics
+  Descrição   : Pipeline para data warehouse e painéis analíticos (utilização,
+                cohort de clientes, previsão de demanda) para operadores.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Alta (3)
+  Arquivos    : novo pipeline de dados
+  Dependências: PLT-15, EXP-12
+  Conclusão   : Painéis atualizados diariamente sem impacto no banco
+                transacional.
+
+[EXP-14] Portal do desenvolvedor e SDKs
+  Descrição   : Portal com documentação, sandbox, chaves de API por parceiro,
+                limites de uso e SDKs (JS/Python).
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Média (2)
+  Arquivos    : web/api/*, docs
+  Dependências: EXP-01, EXP-10
+  Conclusão   : Um parceiro externo integra usando só o portal.
+
+[EXP-15] White-label de interface
+  Descrição   : Temas, logotipo, domínio e textos por tenant no painel e no app.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Média (2)
+  Arquivos    : frontend-operator/, frontend-driver/
+  Dependências: EXP-07, EXP-08, PLT-09
+  Conclusão   : Dois tenants com marcas distintas no mesmo ambiente.
+
+[EXP-16] Acessibilidade e apps nativos
+  Descrição   : Conformidade WCAG 2.1 AA e apps nativos (se o PWA não bastar)
+                com integração Android Auto/CarPlay.
+  Status      : Não iniciado
+  Prioridade  : Baixa
+  Complexidade: Alta (3)
+  Arquivos    : frontends
+  Dependências: EXP-08
+  Conclusão   : Auditoria de acessibilidade aprovada.
+
+
+================================================================================
+ 9. RESUMO DA DISTRIBUIÇÃO ENTRE AS EQUIPES
+================================================================================
+
+Pontos = soma das complexidades (Baixa 1, Média 2, Alta 3, Muito alta 5).
+
+ Equipe                      | Etapa 1          | Etapa 2          | Etapa 3          | Total
+ ----------------------------+------------------+------------------+------------------+-------
+ A - Plataforma/Segurança    | 8 tarefas / 19   | 5 tarefas / 14   | 4 tarefas / 13   | 17 / 46
+ B - Núcleo OCPP             | 8 tarefas / 17   | 6 tarefas / 18   | 3 tarefas / 12   | 17 / 47
+ C - Negócio/Pagamentos      | 5 tarefas / 16   | 6 tarefas / 15   | 4 tarefas / 13   | 15 / 44
+ D - Experiência/API         | 6 tarefas / 16   | 6 tarefas / 16   | 4 tarefas / 10   | 16 / 42
+ ----------------------------+------------------+------------------+------------------+-------
+ Total                       | 27 / 68          | 23 / 63          | 15 / 48          | 65 / 179
+
+Tarefas por equipe:
+  A: PLT-01..08 (E1) | PLT-09..13 (E2) | PLT-14..17 (E3)
+  B: OCP-01..08 (E1) | OCP-09..14 (E2) | OCP-15..17 (E3)
+  C: NEG-01..05 (E1) | NEG-06..11 (E2) | NEG-12..15 (E3)
+  D: EXP-01..06 (E1) | EXP-07..12 (E2) | EXP-13..16 (E3)
+
+Observações de equilíbrio:
+  - A Equipe A tem mais pontos na Etapa 1 porque destrava as demais (build,
+    segredos, identidade). Em compensação, tem menos pontos na Etapa 2.
+  - A Equipe C tem menos tarefas, mas concentra as de maior risco externo
+    (gateway, fiscal), que dependem de terceiros e de homologações.
+  - A Equipe D começa a Etapa 1 com menos dependências resolvidas. Nas
+    primeiras semanas deve fazer i18n, o design do app e a API de recursos
+    existentes (estações, usuários, reservas), que não dependem de NEG/PLT.
+
+Tarefas críticas da Etapa 1 (caminho crítico do MVP):
+  PLT-01, PLT-02, PLT-03, PLT-05, PLT-07, OCP-01, OCP-02, OCP-06, OCP-07,
+  NEG-01, NEG-02, NEG-03, NEG-04, EXP-01, EXP-03
+
+
+================================================================================
+10. ORDEM RECOMENDADA DE DESENVOLVIMENTO
+================================================================================
+
+Etapa 1 - MVP comercial (as 4 equipes em paralelo)
+
+  Onda 1.1 - Fundações (sem dependências entre equipes)
+    A: PLT-01 -> PLT-02 (prioridade máxima: destrava CI e Docker), PLT-04
+    B: OCP-01 (bancada, perfis 0/1), OCP-03, OCP-04, OCP-07
+    C: NEG-01 (modelo comercial; publicar o esquema cedo para D e B)
+    D: EXP-01 (parte não dependente: estações, usuários, reservas),
+       início do EXP-02 (i18n pt-BR), design/protótipo do EXP-03
+
+  Onda 1.2 - Segurança e núcleo de cobrança
+    A: PLT-03, PLT-05 (entregar primeiro a parte "a" de papéis, depois
+       "b" e "c"), PLT-06, PLT-07, PLT-08
+    B: OCP-02, OCP-05, OCP-06, OCP-08
+    C: NEG-02 (após OCP-07/OCP-03), NEG-03 (após PLT-05c)
+    D: EXP-01 (locais, tarifas, papéis), EXP-02 (telas comerciais), EXP-04
+
+  Onda 1.3 - Pagamento e canal do motorista
+    A: apoio ao deploy de homologação/produção, ajustes de segurança
+    B: OCP-01 completo (perfis 2/3) e correções da bancada
+    C: NEG-04, NEG-05
+    D: EXP-03, EXP-05, EXP-06
+
+  Marco do MVP: recarga real na bancada, do cadastro do motorista ao recibo,
+  com cobrança via gateway em produção controlada (piloto com 1 local).
+
+Etapa 2 - Produto completo
+  1º: PLT-09 (multi-tenancy) e PLT-10 (auditoria): impactam todo o resto.
+  Em paralelo: OCP-09 e OCP-10 (B), NEG-06 e NEG-07 (C), EXP-07 (D).
+  Depois: NEG-08, NEG-09, OCP-11, OCP-13, EXP-08..EXP-12, PLT-11, PLT-12.
+  Fim da etapa: PLT-13 (pentest) e OCP-14 (prontidão OCTT) antes do
+  lançamento comercial amplo.
+
+Etapa 3 - Avançado e escala
+  1º: PLT-14 (escala horizontal) e OCP-15 (OCPP 2.0.1): os mais longos.
+  Depois: PLT-15/16/17, NEG-12 (OCPI), EXP-13/14.
+  Por último (sob demanda de mercado): OCP-16, OCP-17, NEG-13/14/15,
+  EXP-15/16.
+
+
+================================================================================
+11. RISCOS E DECISÕES PENDENTES
+================================================================================
+
+R-01 Licença GPL v3: o código derivado do SteVe continua GPL v3. Operar como
+     SaaS (sem distribuir o software) não obriga a publicar o código, mas
+     entregar o sistema instalado ao cliente (on-premise) obriga a fornecer o
+     código-fonte sob GPL. Recomenda-se revisão jurídica antes de definir o
+     modelo comercial. O nome/logo "SteVe" não deve ser usado como marca do
+     produto.
+R-02 Certificação: a certificação OCA citada no README pertence ao Powerfill,
+     não a este fork (ver seção 0).
+R-03 Dependência de terceiros: gateway de pagamento, emissor fiscal e
+     fabricantes de carregadores ditam prazos das tarefas NEG-04, NEG-06 e
+     OCP-01.
+R-04 Manutenção do upstream: trazer atualizações do steve-community depois de
+     grandes refatorações será custoso. Definir uma política (ex.: manter o
+     núcleo OCPP próximo do upstream e isolar módulos novos em pacotes
+     próprios).
+R-05 Itens não validados nesta análise (seção 0): compilação, testes, bancada,
+     SMTP, proxy TLS e o estado da branch Thymeleaf do upstream.
+
+D-01 Decidir se o MVP é de um único operador (premissa deste plano) ou SaaS
+     multi-operador desde o início. Se for SaaS, PLT-09 passa para a Etapa 1
+     como Crítica (cerca de +5 pontos para a Equipe A; mover PLT-06 ou PLT-08
+     para a Equipe B equilibra).
+D-02 Frontend do painel no MVP: estender os JSPs (mais rápido) ou adotar já o
+     SPA (EXP-07). Recomendação: JSP/Thymeleaf no MVP e SPA na Etapa 2.
+D-03 Modelo de cobrança do MVP: carteira pré-paga (mais simples e com menor
+     risco de inadimplência) ou pré-autorização por sessão. Recomendação:
+     carteira pré-paga com Pix no MVP.
+D-04 Escolha do gateway de pagamento e do emissor de NFS-e (impacta NEG-04
+     e NEG-06).
+
+================================================================================
+ FIM DO DOCUMENTO
+================================================================================

@@ -1,0 +1,426 @@
+================================================================================
+ GRUPO D - EXPERIÊNCIA, APIs E ENTREGA (BUILD, CI/CD E AMBIENTES)
+================================================================================
+ Leitura obrigatória antes de implementar: AGENTS.md e planejamento/INTEGRACAO.txt
+ Origem das tarefas: PLANEJAMENTO_PROJETO.txt (IDs antigos entre colchetes)
+ Status possíveis: pendente | em desenvolvimento | concluído
+ Complexidade (pontos): Baixa=1  Média=2  Alta=3  Muito alta=5
+
+--------------------------------------------------------------------------------
+ 1. OBJETIVOS
+--------------------------------------------------------------------------------
+- Destravar os outros grupos o quanto antes: build reprodutível, CI, ambientes
+  de homologação e padrões de API.
+- Expor as capacidades de B e C para operadores e motoristas: API REST v1,
+  painel do operador e app do motorista.
+- Relatórios, recibos, notificações e documentação do produto.
+- Operar a infraestrutura: segredos, proxy/TLS, backup, alta disponibilidade.
+
+--------------------------------------------------------------------------------
+ 2. RESPONSABILIDADES E CÓDIGO SOB POSSE DO GRUPO
+--------------------------------------------------------------------------------
+Dono de (ver AGENTS.md, seção 8):
+  web/** (exceto web/dto/ocpp/** e os controllers do console OCPP, que são do
+  B), src/main/webapp/** (exceto as views op12/, op15/, op16/, op-forms/,
+  tasks.jsp, taskResult.jsp, events-certs/), frontend-operator/,
+  frontend-driver/, pacotes novos report/, webhook/, notification/channel/,
+  service/NotificationService*, MailService*, TransactionReportService,
+  DataImportExportService, GithubReleaseCheckService, ReleaseCheckService,
+  config/ApiDocsConfiguration, config/BeanConfiguration, config/SteveProperties,
+  pom.xml, application*.yml/properties, logback-spring*.xml, Dockerfile*,
+  docker-compose.yml, k8s/, .github/, README.md, docs/.
+
+NÃO é responsabilidade do D: regras de negócio de cobrança, identidade e
+segurança de acesso (Grupo C), protocolo OCPP e regras de transação (Grupo B).
+O D implementa controllers e telas SOBRE os serviços de B e C, sem duplicar
+regra de negócio.
+
+--------------------------------------------------------------------------------
+ 3. FUNCIONALIDADES SOB RESPONSABILIDADE (situação verificada no código)
+--------------------------------------------------------------------------------
+ Existente (manter e não quebrar):
+  - Painel JSP: dashboard, status de conectores, sessões WS, gestão de
+    estações, tags, usuários, perfis de carga, reservas, transações,
+    configurações, about com import/export.
+  - API REST: /api/v1/ocppTags, /transactions (+ CSV), /statistics; OpenAPI via
+    springdoc (api-docs.json na raiz).
+  - Notificações por e-mail (SMTP configurável, e-mail de teste, eventos
+    globais e por usuário).
+  - Perfis de configuração dev/prod/docker/kubernetes/test, docker-compose,
+    manifests k8s e CI do upstream.
+ Parcial / com problema:
+  - A API não cobre estações, usuários, reservas, perfis nem locais.
+  - O painel é só em inglês, não responsivo e usa jQuery 2.0.3 (vulnerável).
+  - O relatório se limita ao CSV de transações encerradas.
+  - O build exige banco ativo (Flyway + jOOQ em generate-sources).
+  - O Dockerfile do fork não compila (depende de target/steve.war do host);
+    há Dockerfile.bak/mvnw.bak versionados.
+  - Credenciais padrão em properties/compose; o k8s passa as senhas do banco
+    como build-args, sem Secret nem probes.
+  - O CI é do upstream (sem imagem, scan nem deploy).
+  - Chamada externa ao GitHub para checar releases.
+ Inexistente:
+  - App/portal do motorista, recibos, webhooks, notificações por push/SMS,
+    relatórios financeiros, backup, alta disponibilidade, IaC.
+
+================================================================================
+ 4. TAREFAS
+================================================================================
+
+------------------------------ ETAPA 1 - MVP -----------------------------------
+
+[D-01] Configuração externalizada e segredos fora do repositório [PLT-01]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Média (2)
+  Descrição     : Todos os valores sensíveis lidos de variáveis de ambiente ou
+                  secret manager (banco, admin inicial, chave de API, keystore,
+                  CA, gateway, SMTP). Remover os valores padrão de
+                  application-prod/docker/kubernetes.properties e do
+                  docker-compose (usar .env não versionado + .env.example).
+                  k8s com Secret. Desligar o GithubReleaseCheckService por
+                  padrão em prod. Scan de segredos no CI (gitleaks). A recusa de
+                  senha fraca do admin na inicialização é da C-03.
+  Arquivos      : src/main/resources/application*.properties, application.yml,
+                  config/SteveProperties.java, docker-compose.yml,
+                  k8s/yaml/Deployment.yaml, service/GithubReleaseCheckService.java,
+                  .gitignore, .env.example (novo)
+  Dependências  : nenhuma
+  Conclusão     : Nenhum segredo no repositório (gitleaks verde); o ambiente
+                  sobe só com variáveis; documentação de cada variável.
+
+[D-02] Build reprodutível e imagem Docker autossuficiente        [PLT-02]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Alta (3)
+  Descrição     : Desacoplar o Flyway/jOOQ codegen de um banco externo
+                  (Testcontainers no build ou banco efêmero no Docker
+                  multi-stage). Dockerfile multi-stage (build com mvnw, runtime
+                  JRE, usuário não-root, healthcheck). Remover Dockerfile.bak e
+                  mvnw.bak e o volume ".:/code"; corrigir o k8s/docker/Dockerfile
+                  (sem segredos em build-args). Deve ser a PRIMEIRA mudança
+                  grande no pom.xml (os outros grupos esperam essa tarefa para
+                  adicionar dependências).
+  Arquivos      : pom.xml, Dockerfile, k8s/docker/Dockerfile, docker-compose.yml,
+                  mvnw, .mvn/
+  Dependências  : D-01
+  Conclusão     : "git clone && docker compose up" sobe o sistema; a imagem é
+                  construída no CI sem banco externo; o container roda como
+                  não-root; o build local com banco continua funcionando.
+
+[D-03] CI/CD, ambientes e stack de observabilidade               [PLT-08]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Adaptar .github/workflows ao fork: build, *Test e *IT
+                  (Testcontainers, MySQL e MariaDB), Checkstyle, licença, PMD,
+                  SpotBugs, scan de dependências e imagem (Trivy), job para a
+                  suíte E2E do B (B-11), publicação da imagem, deploy automático
+                  em homologação. Prometheus/Grafana/logs centralizados nos
+                  ambientes e logback em JSON (as métricas da aplicação são da
+                  B-10).
+  Arquivos      : .github/workflows/*, logback-spring*.xml, infra/ (novo)
+  Dependências  : D-02
+  Conclusão     : Todo PR roda o pipeline obrigatório; merge na main gera
+                  imagem versionada e deploy em homologação.
+
+[D-04] Backup e restauração do banco                             [PLT-07]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Baixa (1)
+  Descrição     : Backup automatizado (dump + binlog/PITR), retenção, teste
+                  periódico de restauração, usuário de banco da aplicação com
+                  privilégio mínimo, timezone UTC garantido.
+  Arquivos      : infra/, docker-compose.yml, docs/
+  Dependências  : D-02
+  Conclusão     : Restauração testada e documentada, RPO <= 15 min, RTO <= 1 h.
+
+[D-05] Proxy reverso e certificados nos ambientes                [PLT-03 infra]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Baixa (1)
+  Descrição     : Nginx/Traefik no compose e Ingress no k8s com certificados
+                  automáticos, WebSocket habilitado, timeouts compatíveis com o
+                  ping OCPP, encaminhamento dos cabeçalhos de protocolo e de
+                  certificado cliente (para B-09) e redirecionamento
+                  HTTP->HTTPS do painel.
+  Arquivos      : infra/, docker-compose.yml, k8s/
+  Dependências  : D-02
+  Conclusão     : Painel e API só por HTTPS em homologação; nota A no SSL Labs;
+                  conexões WSS de longa duração estáveis por 24 h.
+
+[D-06] Padrões de API e API REST v1                              [EXP-01]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Alta (3)
+  Descrição     : (1) Padrões publicados no INTEGRACAO.txt na semana 2:
+                  paginação, filtros, ordenação, erros RFC 7807, versionamento e
+                  OpenAPI. (2) Endpoints sobre os serviços existentes: estações e
+                  conectores (B), usuários (C), reservas (B), perfis de carga (B).
+                  (3) Endpoints sobre os serviços novos: locais e tarifas (C-04,
+                  C-05), carteira/sessões do motorista em /api/v1/me (C-06,
+                  C-07). Checagem de papel em todos (padrão do C-01). Endpoints
+                  de auth, webhooks de pagamento e OCPI NÃO entram aqui (são do C).
+  Arquivos      : web/api/*, web/dto/*, web/api/ApiControllerAdvice.java,
+                  config/ApiDocsConfiguration.java, api-docs.json
+  Dependências  : (1) e (2) nenhuma (usar stubs para papéis até a C-01);
+                  (3) C-04, C-05, C-06, C-07
+  Conclusão     : Todos os recursos com testes MockMvc, incluindo autorização;
+                  o OpenAPI gerado no CI não difere do versionado.
+
+[D-07] Painel do operador para o MVP (pt-BR)                     [EXP-02 + PLT-04 libs]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Alta (3)
+  Descrição     : Internacionalizar o painel (pt-BR padrão, inglês opcional);
+                  atualizar jQuery/jQuery UI (ou remover); telas novas: gestão de
+                  operadores e papéis (C-01), locais (C-04), tarifas (C-05),
+                  clientes e carteiras (C-06), pagamentos (C-07); adaptar o
+                  formulário de usuário à LGPD (C-08); mapa de estações; menu
+                  por papel. Itens de menu do console OCPP são pedidos pelo B e
+                  incluídos aqui. Decisão DEC-02 (JSP ou Thymeleaf) em INTEGRACAO.txt.
+  Arquivos      : src/main/webapp/WEB-INF/views/** (exceto as views do B),
+                  src/main/webapp/static/**, web/controller/** (exceto console
+                  OCPP), web/dto/UserForm.java e afins
+  Dependências  : C-01, C-04, C-05, C-06, C-07, C-08 (cada tela depende do seu
+                  serviço; o i18n e a atualização de bibliotecas não dependem de
+                  ninguém)
+  Conclusão     : Um operador cadastra local, estação e tarifa e consulta uma
+                  recarga cobrada sem acessar o banco; textos 100% em pt-BR;
+                  nenhuma biblioteca JS com CVE alta.
+
+[D-08] App do motorista (PWA) - MVP                              [EXP-03]
+  Status        : pendente
+  Prioridade    : Crítica
+  Complexidade  : Muito alta (5)
+  Descrição     : Web app responsivo e instalável: cadastro/login (C-02), mapa e
+                  lista de estações com disponibilidade e preço (C-05 quote),
+                  iniciar recarga por QR code no conector, acompanhar a sessão
+                  (kWh, tempo, custo parcial), parar, histórico, recarga da
+                  carteira (C-07) e recibos (D-10). Usa apenas a API v1.
+  Arquivos      : frontend-driver/ (novo), endpoints de D-06
+  Dependências  : D-06, C-02, C-06, C-07, B-01; protótipo e telas podem começar
+                  com mocks na onda 1.1
+  Conclusão     : Um usuário novo se cadastra, coloca crédito, inicia por QR
+                  code, recarrega e recebe o recibo num carregador real da
+                  bancada.
+
+[D-09] Relatórios operacionais e financeiros básicos             [EXP-04]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Energia, sessões, receita, ticket médio e utilização por
+                  estação/local/período, com exportação CSV/XLSX, em report/ com
+                  consultas SOMENTE LEITURA (não alterar repositórios de B/C).
+                  Mantém o CSV atual (TransactionReportService) compatível.
+  Arquivos      : report/ (novo), service/TransactionReportService.java,
+                  web/api/StatisticsRestController.java, views
+  Dependências  : B-02, C-05
+  Conclusão     : Os números batem com a soma das transações num conjunto de
+                  teste; um mês de dados é gerado em menos de 5 s.
+
+[D-10] Recibos e extratos ao cliente                             [EXP-05]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Recibo por sessão (local, estação, horários, kWh, tarifa,
+                  valor, pagamento) em PDF e e-mail; extrato mensal da carteira;
+                  templates pt-BR. Os dados vêm do ChargeQueryService do C.
+  Arquivos      : notification/, service/MailServiceDefault.java, report/
+  Dependências  : C-05, C-07
+  Conclusão     : Toda sessão paga gera recibo enviado e disponível no app.
+
+[D-11] Documentação do MVP                                       [EXP-06]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Baixa (1)
+  Descrição     : Manual do operador (pt-BR), instalação, configuração de
+                  carregadores (com a matriz da B-01), runbook (incidentes,
+                  backup, rotação de segredos), guia da API e README do fork.
+  Arquivos      : README.md, docs/ (novo)
+  Dependências  : acompanha as tarefas da Etapa 1
+  Conclusão     : Uma pessoa nova instala e configura uma estação seguindo só a
+                  documentação.
+
+------------------------- ETAPA 2 - PRODUTO COMPLETO ---------------------------
+
+[D-12] Novo painel do operador (SPA)                             [EXP-07]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Muito alta (5)
+  Descrição     : Frontend moderno (ex.: React ou Vue + design system) sobre a
+                  API v1; responsivo, acessível, pt-BR/en/es. Inclui o console
+                  OCPP consumindo /api/v1/operations (as regras continuam no B).
+                  Ao atingir paridade, os JSPs são desligados (com aprovação do B
+                  para as views dele).
+  Arquivos      : frontend-operator/ (novo), src/main/webapp (desativação)
+  Dependências  : D-06, C-01, C-09
+  Conclusão     : Paridade funcional com o painel JSP e com as telas da D-07.
+
+[D-13] App do motorista completo e portal do gestor de frota     [EXP-08]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Alta (3)
+  Descrição     : Push, favoritos, filtros (conector/potência), reservas (B-16),
+                  planos (C-17), avaliações, suporte in-app; telas do gestor de
+                  frota (C-14).
+  Arquivos      : frontend-driver/
+  Dependências  : D-08, B-16, C-13, C-14
+  Conclusão     : PWA com Lighthouse >= 90 (ou app publicado, se nativo).
+
+[D-14] Atualização em tempo real no painel e no app              [EXP-09]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Média (2)
+  Descrição     : Canal WebSocket/SSE para navegadores (separado do endpoint
+                  OCPP), alimentado pelos eventos OcppStationStatusUpdate,
+                  OcppStationAvailabilityChanged e OcppTransaction*.
+  Arquivos      : web/realtime/ (novo)
+  Dependências  : D-12, B-07
+  Conclusão     : Mudança de status na tela em <= 2 s.
+
+[D-15] Webhooks para integrações                                 [EXP-10]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Média (2)
+  Descrição     : Assinatura de eventos (estação offline, sessão iniciada/
+                  finalizada, pagamento confirmado) com HMAC, retentativas
+                  exponenciais e log de entregas.
+  Arquivos      : webhook/ (novo)
+  Dependências  : D-06, B-06, C-07
+  Conclusão     : Entrega com retry testada e assinatura verificável.
+
+[D-16] Notificações multicanal e alertas operacionais            [EXP-11]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Média (2)
+  Descrição     : Além do e-mail: push, SMS e WhatsApp, templates pt-BR por
+                  evento e preferências do usuário. Alertas para operadores a
+                  partir dos eventos do B (estação offline, conector Faulted,
+                  certificado vencendo).
+  Arquivos      : service/NotificationService.java,
+                  service/NotificationServiceForUser.java, service/MailService*.java,
+                  notification/channel/ (novo)
+  Dependências  : D-08, B-07
+  Conclusão     : Alerta de estação offline chega em <= 5 min; o motorista
+                  recebe o aviso de fim de recarga no canal escolhido.
+
+[D-17] Relatórios avançados e SLA                                [EXP-12]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Média (2)
+  Descrição     : Uptime por estação (dados da B-07), falhas por modelo, receita
+                  por tarifa/cliente, relatórios agendados por e-mail e
+                  exportação contábil.
+  Arquivos      : report/
+  Dependências  : D-09, B-07, C-12
+  Conclusão     : Relatório mensal de SLA gerado automaticamente.
+
+[D-18] Multi-tenancy na camada web                               [PLT-09, parte D]
+  Status        : pendente
+  Prioridade    : Alta
+  Complexidade  : Média (2)
+  Descrição     : Aplicar o TenantContext (C-09) aos controllers, consultas de
+                  report/, notificações e frontends; seletor de tenant para o
+                  superadministrador.
+  Arquivos      : web/**, report/, notification/, frontends
+  Dependências  : C-09
+  Conclusão     : Testes provam que nenhum endpoint ou relatório do D devolve
+                  dados de outro tenant.
+
+------------------------ ETAPA 3 - AVANÇADO E ESCALA ---------------------------
+
+[D-19] Alta disponibilidade do banco e da infraestrutura         [PLT-15]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Alta (3)
+  Descrição     : Banco gerenciado com réplica e failover, réplicas de leitura
+                  para report/, provisionamento de Redis/Kafka para a B-20 e
+                  balanceador com afinidade por chargeBoxId.
+  Arquivos      : infra/, k8s/, report/ (datasource de leitura)
+  Dependências  : D-04, B-18
+  Conclusão     : Failover do banco sem perda de transações em teste controlado.
+
+[D-20] Infraestrutura como código e recuperação de desastre      [PLT-16]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Alta (3)
+  Descrição     : Terraform/Helm para todos os ambientes (substitui k8s/yaml),
+                  DR em outra zona/região, testes semestrais de DR.
+  Arquivos      : infra/, k8s/ (Helm)
+  Dependências  : D-19
+  Conclusão     : Ambiente completo recriado do zero via código em < 2 h.
+
+[D-21] BI e analytics                                            [EXP-13]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Alta (3)
+  Descrição     : Pipeline para data warehouse e painéis analíticos
+                  (utilização, coortes, previsão de demanda).
+  Arquivos      : pipeline de dados (novo)
+  Dependências  : D-19, D-17
+  Conclusão     : Painéis atualizados diariamente sem impacto no banco
+                  transacional.
+
+[D-22] Portal do desenvolvedor e SDKs                            [EXP-14]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Média (2)
+  Descrição     : Documentação, sandbox, chaves de API por parceiro (emitidas
+                  pelo serviço do C), limites de uso e SDKs (JS/Python).
+  Arquivos      : docs/, web/api/
+  Dependências  : D-06, D-15
+  Conclusão     : Um parceiro externo integra usando só o portal.
+
+[D-23] White-label de interface                                  [EXP-15]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Média (2)
+  Descrição     : Temas, logotipo, domínio e textos por tenant no painel e no app.
+  Arquivos      : frontend-operator/, frontend-driver/
+  Dependências  : D-12, D-13, D-18
+  Conclusão     : Dois tenants com marcas diferentes no mesmo ambiente.
+
+[D-24] Acessibilidade e apps nativos                             [EXP-16]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Alta (3)
+  Descrição     : WCAG 2.1 AA; apps nativos se o PWA não bastar, com Android
+                  Auto/CarPlay.
+  Arquivos      : frontends
+  Dependências  : D-13
+  Conclusão     : Auditoria de acessibilidade aprovada.
+
+[D-25] Diagnóstico e manutenção preditiva                        [OCP-17]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Média (2)
+  Descrição     : Análise histórica (somente leitura) de StatusNotification,
+                  erros e eventos de segurança por modelo, detecção de padrões e
+                  abertura automática de chamados.
+  Arquivos      : report/, notification/
+  Dependências  : B-07, D-17
+  Conclusão     : Alerta preditivo validado com dados históricos.
+
+================================================================================
+ 5. ORDEM DE IMPLEMENTAÇÃO
+================================================================================
+ Onda 1.1 (semanas 1-4) : D-01 -> D-02 (prioridade máxima: destrava todos),
+                          D-03, D-06 partes 1 e 2, D-07 (i18n e bibliotecas),
+                          protótipo da D-08
+ Onda 1.2 (semanas 5-8) : D-05, D-04, D-06 parte 3, D-07 (telas comerciais),
+                          D-09
+ Onda 1.3 (semanas 9-12): D-08, D-10, D-11
+ Etapa 2                : D-18 (assim que a C-09 sair) -> D-12 -> D-16 ->
+                          D-14 -> D-15 -> D-13 -> D-17
+ Etapa 3                : D-19 (antes da B-20 entrar em produção) -> D-20 ->
+                          D-21 -> D-22 -> D-25 -> D-23 -> D-24
+
+ Regra do pom.xml: até a D-02 ser integrada, só o D altera o pom.xml. Depois,
+ os pedidos de dependência de B e C entram por PR com aprovação do D.
+
+================================================================================
+ 6. RESUMO
+================================================================================
+ Etapa 1: 11 tarefas, 25 pontos | Etapa 2: 7 tarefas, 18 pontos |
+ Etapa 3: 7 tarefas, 18 pontos  | Total: 25 tarefas, 61 pontos
