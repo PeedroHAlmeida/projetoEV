@@ -114,7 +114,12 @@ public class TransactionEnergyCalculator {
             ? fromManualStop(tx, nextTx, start, samples, reasons)
             : fromStationStop(tx, start, samples.usable(), reasons);
 
-        if (result.energyWh() != null && isImplausible(result.energyWh(), tx)) {
+        // the timestamp of a manual stop is an estimate, which can be earlier than the reading the energy comes from
+        DateTime end = result.source() == EnergySource.METER_VALUES
+            ? samples.usable().getLast().timestamp()
+            : tx.getStopTimestamp();
+
+        if (result.energyWh() != null && isImplausible(result.energyWh(), tx.getStartTimestamp(), end)) {
             reasons.add(IMPLAUSIBLE_VALUE);
         }
         return result;
@@ -272,8 +277,8 @@ public class TransactionEnergyCalculator {
         });
     }
 
-    private boolean isImplausible(long energyWh, TransactionRecord tx) {
-        long durationMillis = Math.max(0, tx.getStopTimestamp().getMillis() - tx.getStartTimestamp().getMillis());
+    private boolean isImplausible(long energyWh, DateTime start, DateTime end) {
+        long durationMillis = Math.max(0, end.getMillis() - start.getMillis());
         double maxByPower = properties.maxAveragePowerW() * (durationMillis / 3_600_000.0) + POWER_CHECK_SLACK_WH;
 
         return energyWh > properties.maxSessionEnergyWh() || energyWh > maxByPower;

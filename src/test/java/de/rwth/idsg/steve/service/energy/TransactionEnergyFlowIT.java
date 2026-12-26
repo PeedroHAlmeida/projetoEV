@@ -188,12 +188,12 @@ public class TransactionEnergyFlowIT {
         transactionService.stop(tx);
         assertEnergy(tx, null, 1, EnergyReviewReason.NO_DATA);
 
-        // small enough to raise no reason of its own: only the stored one keeps the flag
-        service.meterValues(meterValues(tx, 30, "1500"), CHARGE_BOX);
-        assertEnergy(tx, 500L, 2, EnergyReviewReason.NO_DATA);
+        // the reading raises no reason of its own: only the stored one keeps the flag
+        service.meterValues(meterValues(tx, 30, "8000"), CHARGE_BOX);
+        assertEnergy(tx, 7000L, 2, EnergyReviewReason.NO_DATA);
 
-        service.meterValues(meterValues(tx, 30, "1500"), CHARGE_BOX);
-        assertEnergy(tx, 500L, 2, EnergyReviewReason.NO_DATA);
+        service.meterValues(meterValues(tx, 30, "8000"), CHARGE_BOX);
+        assertEnergy(tx, 7000L, 2, EnergyReviewReason.NO_DATA);
     }
 
     @Test

@@ -61,7 +61,7 @@ O medidor é considerado em regressão quando uma leitura fica mais de 1 Wh abai
 | `METER_REGRESSION` | O medidor andou para trás ou reiniciou |
 | `SAMPLES_MISMATCH` | Leitura acima do `meterStop`, ou leitura `Transaction.End` diferente dele, além de `max(100 Wh, 2%)` |
 | `NEXT_TRANSACTION_ESTIMATE` | Valor vindo do início da transação seguinte |
-| `IMPLAUSIBLE_VALUE` | Acima do limite por sessão ou de potência média |
+| `IMPLAUSIBLE_VALUE` | Acima do limite por sessão ou de potência média. Na parada manual com leituras, a duração vai até a última leitura usada, porque o horário da parada é estimado |
 | `REJECTED_STOP` | StopTransaction rejeitado; a transação continua aberta |
 
 ## Configuração

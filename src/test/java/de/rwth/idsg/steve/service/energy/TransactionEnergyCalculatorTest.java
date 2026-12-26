@@ -192,6 +192,18 @@ public class TransactionEnergyCalculatorTest {
     }
 
     @Test
+    public void case18_manualStopIsCheckedAgainstTheTimeOfTheLastReading() {
+        // without readings, the manual stop uses the start as stop timestamp
+        var tx = tx("1000", "1000", TransactionStopEventActor.manual);
+        tx.setStopTimestamp(START);
+
+        check(calculator.calculate(tx, null, List.of(wh(30, "8000"))), 7000L);
+        // 400 kW for 30 minutes are 200 kWh, plus 1 kWh of slack
+        check(calculator.calculate(tx, null, List.of(wh(30, "202000"))), 201000L);
+        check(calculator.calculate(tx, null, List.of(wh(30, "202001"))), 201001L, IMPLAUSIBLE_VALUE);
+    }
+
+    @Test
     public void case19_orderAndDuplicatesDoNotMatter() {
         check(manual("1000", "7000", wh(30, "7000"), wh(10, "3000"), wh(20, "5000"), wh(30, "7000")), 6000L);
     }
