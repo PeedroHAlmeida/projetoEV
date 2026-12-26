@@ -29,6 +29,7 @@ import de.rwth.idsg.steve.repository.dto.InsertTransactionParams;
 import de.rwth.idsg.steve.repository.dto.UpdateChargeboxParams;
 import de.rwth.idsg.steve.repository.dto.UpdateTransactionParams;
 import de.rwth.idsg.steve.service.dto.AuthTagContext;
+import de.rwth.idsg.steve.service.energy.TransactionEnergyService;
 import de.rwth.idsg.steve.service.notification.OcppStationBooted;
 import de.rwth.idsg.steve.service.notification.OcppStationStatusUpdate;
 import de.rwth.idsg.steve.service.notification.OcppTransactionEnded;
@@ -100,6 +101,7 @@ public class CentralSystemService16_Service {
     private final TaskScheduler taskScheduler;
     private final CentralSystemService16_ServiceValidator serviceValidator;
     private final ReservationRepository reservationRepository;
+    private final TransactionEnergyService transactionEnergyService;
 
     public BootNotificationResponse bootNotification(BootNotificationRequest parameters, String chargeBoxIdentity,
                                                      OcppProtocol ocppProtocol) {
@@ -198,7 +200,8 @@ public class CentralSystemService16_Service {
                 parameters,
                 ocppServerRepository.getTransaction(chargeBoxIdentity, parameters.getConnectorId(), transactionId)
             );
-        if (results.hasHardErrors()) {
+        // readings which arrive after the stop are still raw data we must keep
+        if (results.hasHardErrors() && !results.isOnlyLateData()) {
             return new MeterValuesResponse();
         }
 
@@ -208,6 +211,10 @@ public class CentralSystemService16_Service {
                 parameters.getConnectorId(),
                 transactionId
         );
+
+        if (transactionId != null) {
+            recalculateEnergyIfStopped(chargeBoxIdentity, transactionId);
+        }
 
         return new MeterValuesResponse();
     }
@@ -284,9 +291,13 @@ public class CentralSystemService16_Service {
             ocppServerRepository.updateTransactionAsFailed(params, results.getHardErrors());
             // TODO: we need to handle meter values of invalid stops differently. will come later.
             ocppServerRepository.insertMeterValues(chargeBoxIdentity, parameters.getTransactionData(), transaction);
+            if (transaction != null) {
+                transactionEnergyService.onRejectedStop(transactionId);
+            }
         } else {
             ocppServerRepository.updateTransaction(params);
             ocppServerRepository.insertMeterValues(chargeBoxIdentity, parameters.getTransactionData(), transaction);
+            transactionEnergyService.recalculate(transactionId);
             applicationEventPublisher.publishEvent(new OcppTransactionEnded(params));
         }
 
@@ -416,6 +427,21 @@ public class CentralSystemService16_Service {
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    /**
+     * The transaction is read again after the readings are stored, because it may have been stopped in the meantime.
+     */
+    private void recalculateEnergyIfStopped(String chargeBoxIdentity, int transactionId) {
+        try {
+            var transaction = ocppServerRepository.getTransaction(chargeBoxIdentity, null, transactionId);
+            if (transaction != null && transaction.getStopTimestamp() != null) {
+                transactionEnergyService.recalculate(transactionId);
+            }
+        } catch (Exception e) {
+            // the readings are stored at this point. the response to the station must not change.
+            log.error("Failed to check the energy of transaction {}", transactionId, e);
+        }
+    }
 
     /**
      * https://github.com/steve-community/steve/issues/1415

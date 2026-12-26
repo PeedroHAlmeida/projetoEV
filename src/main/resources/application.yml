@@ -49,6 +49,11 @@ steve:
     auto-register-unknown-stations: ${auto.register.unknown.stations}
     charge-box-id-validation-regex: ${charge-box-id.validation.regex}
 
+    # Limits above which the energy calculated for a transaction is flagged for review (see docs/b/energia.md)
+    energy:
+      max-session-energy-wh: 500000
+      max-average-power-w: 400000
+
     # Enables compatibility workarounds for OCTT-based OCA certification testing.
     # These workarounds alter otherwise OCPP-compliant behavior to accommodate OCTT-specific expectations.
     octt-quirks-enabled: false

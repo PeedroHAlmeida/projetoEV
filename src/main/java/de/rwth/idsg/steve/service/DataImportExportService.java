@@ -37,7 +37,9 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -64,6 +66,7 @@ import static jooq.steve.db.Tables.CONNECTOR_STATUS;
 import static jooq.steve.db.Tables.OCPP_TAG;
 import static jooq.steve.db.Tables.RESERVATION;
 import static jooq.steve.db.Tables.SETTINGS;
+import static jooq.steve.db.Tables.TRANSACTION_ENERGY;
 import static jooq.steve.db.Tables.TRANSACTION_START;
 import static jooq.steve.db.Tables.TRANSACTION_STOP;
 import static jooq.steve.db.Tables.TRANSACTION_STOP_FAILED;
@@ -109,7 +112,8 @@ public class DataImportExportService {
         RESERVATION,
         TRANSACTION_START,
         TRANSACTION_STOP,
-        TRANSACTION_STOP_FAILED
+        TRANSACTION_STOP_FAILED,
+        TRANSACTION_ENERGY
     );
 
     private static final List<Table<?>> ALL_TABLES = Stream.of(MASTER_DATA_TABLES, HISTORICAL_DATA_TABLES)
@@ -185,6 +189,7 @@ public class DataImportExportService {
         long start = System.currentTimeMillis();
 
         dataImportExportRepository.beforeImport();
+        Set<Table<?>> imported = new HashSet<>();
 
         try (ZipInputStream zipIn = new ZipInputStream(in)) {
             ZipEntry entry;
@@ -204,6 +209,7 @@ public class DataImportExportService {
                         };
 
                         dataImportExportRepository.importCsv(nonClosingStream, table);
+                        imported.add(table);
                     } catch (RuntimeException ex) {
                         throw ex;
                     } catch (Exception e) {
@@ -211,6 +217,12 @@ public class DataImportExportService {
                     }
                 }
                 zipIn.closeEntry();
+            }
+
+            if (imported.contains(TRANSACTION_START) && !imported.contains(TRANSACTION_ENERGY)) {
+                log.warn("The archive has no data for table '{}' (exported by an older version). Rows which exist "
+                    + "already may not match the imported transactions and should be checked.",
+                    TRANSACTION_ENERGY.getName());
             }
         } finally {
             dataImportExportRepository.afterImport();

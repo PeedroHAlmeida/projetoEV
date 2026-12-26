@@ -52,6 +52,7 @@ import java.util.function.BiFunction;
 @RequiredArgsConstructor
 public class CentralSystemService16_ServiceValidator {
 
+    private static final String ALREADY_STOPPED = "The transaction was already stopped by the station";
     private static final DateTime MIN = new DateTime(0);
     private static final DateTime MAX = new DateTime(Long.MAX_VALUE);
 
@@ -124,7 +125,7 @@ public class CentralSystemService16_ServiceValidator {
             && thisTx.getStopTimestamp() != null;
 
         if (wasStopped) {
-            results.addHard("The transaction was already stopped by the station");
+            results.addHard(ALREADY_STOPPED);
         }
 
         if (thisTx.getStartTimestamp().isAfter(stopParams.getTimestamp())) {
@@ -165,7 +166,7 @@ public class CentralSystemService16_ServiceValidator {
             && thisTx.getStopTimestamp() != null;
 
         if (wasStopped) {
-            results.addHard("The transaction was already stopped by the station");
+            results.addHard(ALREADY_STOPPED);
         }
 
         if (params.getConnectorId() < 0) {
@@ -292,6 +293,13 @@ public class CentralSystemService16_ServiceValidator {
 
         public boolean hasHardErrors() {
             return !hardErrors.isEmpty();
+        }
+
+        /**
+         * The only problem is that the data belongs to a transaction which is stopped already.
+         */
+        public boolean isOnlyLateData() {
+            return hardErrors.equals(List.of(ALREADY_STOPPED));
         }
 
         public boolean isValid() {
