@@ -1,0 +1,218 @@
+================================================================================
+ REGISTRO DE DESENVOLVIMENTO - TAREFAS B-01 E B-02
+================================================================================
+ Projeto : CSMS baseado no SteVe (repositório privado projetoEV)
+ Grupo   : B - Núcleo OCPP, Carregadores e Tempo Real
+ Data    : 26/12/2026
+ Origem  : planejamento/GRUPO_B.txt e PLANEJAMENTO_PROJETO.txt
+           (B-01 = antiga OCP-01; B-02 = antiga OCP-07)
+
+--------------------------------------------------------------------------------
+ 1. SITUAÇÃO ATUAL
+--------------------------------------------------------------------------------
+ B-01  Parte automatizada pronta. A tarefa CONTINUA ABERTA: falta aprovar o
+       roteiro em pelo menos 2 modelos comerciais de carregador.
+ B-02  Código pronto e testado com estação simulada. Falta a revisão do time,
+       a integração à main e a validação com carregadores reais.
+
+ Nenhuma das duas foi integrada à main. O SteVe que roda no Docker usa um
+ pacote (steve.war) de 14/12/2026, anterior a este trabalho.
+
+ Branches e commits, todos no GitHub:
+   b/B-01-validacao-bancada
+     052befd5  testes e documentos da bancada
+   b/B-02-energia-transacao
+     0481df6b  energia por transação
+     db468d06  correção da marca de revisão desnecessária
+   main
+     305aeccc  documentos de planejamento e agentes do Claude Code
+
+================================================================================
+ 2. B-01 - VALIDAÇÃO EM BANCADA COM CARREGADORES REAIS E SIMULADOR
+================================================================================
+
+ 2.1 Objetivo
+   Comprovar que o SteVe conversa corretamente com carregadores OCPP 1.6J e
+   registrar a compatibilidade de cada modelo.
+
+ 2.2 O que foi feito
+   - Levantamento do que os testes existentes já cobriam no roteiro.
+   - Cinco testes novos para o que faltava:
+       1. Boot de estação com status Pending.
+       2. Boot de estação com status Rejected.
+       3. MeterValues durante a recarga, conferindo os valores no banco.
+       4. TriggerMessage pedindo BootNotification.
+       5. Perfil de segurança 1 com senha errada (deve dar HTTP 401).
+   - Roteiro manual da bancada, matriz de compatibilidade (vazia) e modelo de
+     issue para registrar defeitos.
+   Nenhum código de produção foi alterado.
+
+ 2.3 Arquivos criados
+   src/test/java/de/rwth/idsg/steve/certification/ocpp16/Ocpp16BenchScriptIT.java
+   docs/b/compatibilidade/roteiro.md
+   docs/b/compatibilidade/matriz.md
+   docs/b/compatibilidade/modelo-issue.md
+
+ 2.4 Resultado dos testes (MariaDB 10.11.16)
+   Ocpp16JsonCsmsCertificationIT (já existia)   72 aprovados
+   Ocpp16BenchScriptIT (novo)                    5 aprovados
+   ApplicationJsonTest (já existia)             11 aprovados
+   Total: 88 testes, sem falhas. Nenhum defeito encontrado no SteVe.
+
+ 2.5 O que falta para concluir
+   - Obter 2 modelos comerciais, de preferência de fabricantes diferentes, e
+     definir quem executa o roteiro e quando.
+   - Gerar um steve.war atualizado antes da bancada.
+   - Executar o roteiro em rede isolada (os perfis 0 e 1 não usam TLS),
+     preencher a matriz e registrar os defeitos.
+   - Perfis de segurança 2 e 3: dependem das tarefas B-09 e D-05.
+   - O roteiro manual ainda não foi percorrido no painel. Um simulador pronto
+     permitiria um ensaio antes de os carregadores chegarem.
+
+================================================================================
+ 3. B-02 - MEDIÇÃO CONFIÁVEL DE ENERGIA POR TRANSAÇÃO
+================================================================================
+
+ 3.1 Problema encontrado
+   - A energia consumida não era gravada, só as leituras inicial e final.
+   - Leituras recebidas depois do fim da recarga eram descartadas.
+   - Encerrar pelo painel sem leituras gravava fim igual ao início, parecendo
+     consumo zero, sem nenhum aviso.
+
+ 3.2 O que foi feito
+   - Tabela nova transaction_energy: energia em Wh, origem do valor, marca e
+     motivos de revisão e número da revisão.
+   - Cálculo quando a estação encerra, quando o operador encerra pelo painel ou
+     pela API e quando chega uma leitura atrasada.
+   - Leituras atrasadas da própria recarga passam a ser guardadas.
+   - Marca de revisão para dados suspeitos: medidor que volta, valor absurdo,
+     leituras que contradizem o valor final, só leituras por fase, entre outros.
+   - Tabela incluída na exportação e importação de dados.
+   - Os dados recebidos nunca são alterados. Se o cálculo falhar, a resposta ao
+     carregador não muda e o encerramento continua gravado.
+
+ 3.3 Decisões aprovadas
+   - Energia desconhecida fica vazia (NULL), nunca zero.
+   - Encerramento pela estação: vale o valor final menos o inicial.
+   - Encerramento pelo painel: última leitura válida menos a inicial.
+   - Arredondamento para baixo, em Wh inteiros.
+   - Limites para revisão, configuráveis em steve.ocpp.energy: 500 kWh por
+     recarga ou 400 kW de potência média.
+   - Tolerância entre leituras e valor final: o maior entre 100 Wh e 2%.
+   - Leituras separadas por fase não são somadas.
+   - Recargas anteriores à B-02 não são calculadas.
+   - Mudança em relação ao plano: uma leitura intermediária MENOR que o valor
+     final não gera revisão, porque quase toda recarga seria marcada. Gera
+     revisão a leitura maior que o final, ou a leitura feita no encerramento
+     que seja diferente dele, além da tolerância.
+
+ 3.4 Revisão de segurança e correções
+   A primeira versão foi revisada pelo agente security antes do commit:
+   - Grave, corrigido: uma leitura com expoente extremo (ex.: 1e-30000000)
+     ocupava o cálculo por segundos e poderia parar a comunicação com todos os
+     carregadores. Esses números agora são recusados.
+   - Corrigido: uma leitura atrasada podia apagar a marca de revisão. Depois da
+     recarga encerrada, a marca não sai mais sozinha.
+   - Corrigido: quedas pequenas e seguidas do medidor não eram percebidas.
+   Depois da revisão:
+   - Corrigido: ao encerrar pelo painel, o horário do fim é estimado e a
+     potência média parecia alta demais, marcando recargas sem motivo. A
+     duração agora vai até a última leitura usada no cálculo.
+   As correções não passaram por uma segunda revisão do agente security.
+
+ 3.5 Arquivos (Java em src/main/java/de/rwth/idsg/steve/)
+   Criados:
+     service/energy/TransactionEnergyCalculator.java
+     service/energy/TransactionEnergyService.java
+     service/energy/TransactionEnergyProperties.java
+     repository/TransactionEnergyRepository.java
+     repository/impl/TransactionEnergyRepositoryImpl.java
+     repository/dto/TransactionEnergy.java
+     repository/dto/EnergySource.java
+     repository/dto/EnergyReviewReason.java
+     src/main/resources/db/migration/V1_2_202612261900__b_transaction_energy.sql
+     docs/b/energia.md (regras detalhadas)
+   Testes criados (em src/test/java/de/rwth/idsg/steve/):
+     service/energy/TransactionEnergyCalculatorTest.java
+     service/energy/TransactionEnergyFlowIT.java
+     service/DataImportExportServiceTest.java
+     certification/ocpp16/Ocpp16TransactionEnergyIT.java
+   Modificados:
+     service/CentralSystemService16_Service.java
+     service/CentralSystemService16_ServiceValidator.java
+     service/TransactionService.java
+     service/DataImportExportService.java
+     src/main/resources/application.yml
+
+ 3.6 Resultado dos testes (MariaDB 10.11.16)
+   - Primeira versão: 593 testes aprovados, somando mais de uma execução. Na
+     primeira, 73 falharam por disputa da porta 8080 entre grupos de teste e 6
+     porque o Windows em português traduz mensagens esperadas em inglês.
+     Rodando os grupos separados e em inglês, todos passaram.
+   - Após as correções de segurança: 340 testes das partes afetadas aprovados.
+   - Após a última correção: 167 testes das partes afetadas aprovados.
+   - A migração foi testada em banco vazio e em banco com dados de exemplo.
+   Não foram executados:
+   - Ocpp16JsonCsmsCertification_TLS_IT (a porta 8443 estava em uso).
+   - Testes em MySQL e com carregadores reais.
+
+ 3.7 Pendências antes de cobrar clientes (C-05)
+   - Limitar recálculos causados por excesso de leituras atrasadas (B-18).
+   - Refazer automaticamente cálculos que falharam. Até lá, recarga sem linha
+     na tabela não deve ser cobrada (B-05).
+   - Limpar energias antigas ao importar backup sem esses dados (Grupo B).
+   - Conferir recargas cuja energia mudou depois do fim (revision maior que 1).
+   - Criar uma tela para conferir as recargas marcadas (D-06 ou D-09).
+   - Validar unidades, medidor e limites com carregadores reais (B-01).
+
+ 3.8 Outros pontos de atenção
+   - Se o operador encerrar pelo painel com o carro ainda carregando, cada nova
+     leitura que altere a energia cria outra revisão. B-06 e C-05 devem prever.
+   - Carregadores que só informam energia por fase terão todas as recargas
+     marcadas para revisão.
+   - A migração é aplicada no build do Maven, não ao iniciar o servidor.
+
+================================================================================
+ 4. COMO REPETIR OS TESTES
+================================================================================
+ 1. Criar um MariaDB só para testes em 127.0.0.1:3308, com o banco
+    stevedb_test_2aa6a783d47d e o usuário e a senha definidos em
+    src/main/resources/application-test.properties.
+    ATENÇÃO: os testes apagam os dados desse banco.
+ 2. No Git Bash, na raiz do projeto:
+      DB_PORT=3308 ./mvnw -Ptest,mariadb -Ddb.port=3308 -Dtest=<Classe> test
+ 3. Usar sempre o perfil "test". Sem ele, o Maven usa o perfil "prod" e aplica
+    as migrações no banco configurado para produção.
+ 4. Rodar as classes de certificação (certification/ocpp16) separadas de
+    ApplicationJsonTest, ApplicationTest e OperationalSoapOCPP16Test, e o
+    Ocpp16BenchScriptIT sozinho, para evitar a disputa da porta 8080.
+
+ Nos trabalhos acima foi usado um contêiner temporário, já removido. O MySQL
+ local e os contêineres do SteVe não foram alterados.
+
+================================================================================
+ 5. AVISOS PARA OS OUTROS GRUPOS
+================================================================================
+ Grupo C
+   - A energia pode ser vazia. O contrato OcppTransactionFinalized usa "long" e
+     precisará aceitar valor vazio (a combinar na B-06).
+ Grupo D
+   - Mudanças no application.yml (bloco steve.ocpp.energy) e na exportação de
+     dados (arquivo transaction_energy.csv). Um backup novo não é aceito por
+     versões antigas do sistema.
+   - Documentos novos em docs/b/.
+   - O build do Maven mostra a senha do banco em texto claro na saída. Tratar
+     antes de usar senhas reais no CI.
+ Todos
+   - O AGENTS.md, citado no CLAUDE.md e no planejamento, não está no
+     repositório.
+
+================================================================================
+ 6. PRÓXIMOS PASSOS SUGERIDOS
+================================================================================
+ 1. Revisar e integrar as duas branches à main.
+ 2. Atualizar o status da B-01 e da B-02 em planejamento/GRUPO_B.txt.
+ 3. Planejar a B-03 (sinalizar transações não autorizadas), próxima na ordem do
+    Grupo B.
+ 4. Providenciar os carregadores para concluir a B-01.
+================================================================================
