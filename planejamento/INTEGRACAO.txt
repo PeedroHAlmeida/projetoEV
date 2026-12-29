@@ -132,7 +132,12 @@
                                          // EXPIRED | CONCURRENT_TX | UNKNOWN
     ClosureType closure                  // STATION | MANUAL | AUTO_ORPHAN |
                                          // LATE_STOP_CORRECTION
-    String stopReason; boolean needsReview; int revision
+    String stopReason                    // null se não informado (1.2 e 1.5)
+    boolean needsReview; int revision
+   Situação: só o contrato (parte 1); nada publica o evento até a parte 2.
+   Os demais campos nunca são nulos. connectorId >= 0, energyWh >= 0 e
+   revision >= 1. stoppedAt pode ser anterior a startedAt, se o relógio da
+   estação estiver errado.
    Garantias: publicado após o commit; uma vez por revisão; revision começa em 1
    e incrementa a cada correção (consumidor deve ser idempotente por
    transactionPk + revision e recalcular quando a revisão aumentar).
@@ -140,6 +145,11 @@
    energyWh nulo não equivale a zero, e pode haver energia preenchida com
    needsReview = true (valor suspeito). Dados tardios podem gerar várias
    revisões e mudar a energia ou a marca depois do fim da sessão.
+   Entrega: evento em memória. Ele se perde se o servidor cair entre o commit e
+   o listener; a cobrança precisa de conciliação (a definir por B e C antes da
+   C-05).
+   Consumo: @EventListener com @Async. Não usar @TransactionalEventListener: não
+   há transação do Spring na publicação, e o listener não seria chamado.
   OcppStationAvailabilityChanged                                 [B-07]
     String chargeBoxId; boolean online; Instant since; String reason
   Eventos existentes (mantidos sem mudanças incompatíveis):
@@ -155,10 +165,29 @@
     UUID stopRemote(String chargeBoxId, int transactionId)
     CommandResult getResult(UUID taskUuid)  // PENDING | ACCEPTED | REJECTED |
                                             // ERROR (+ mensagem)
+   connectorId 0: a estação escolhe o conector. transactionId é o
+   transactionPk. ACCEPTED: a estação aceitou o comando, o que não quer dizer
+   que a recarga começou ou parou.
+   Exceções: SteveException.BadRequest (estação não elegível, idTag não
+   autorizada ou transação não ativa); SteveException.NotFound (tarefa
+   desconhecida; as tarefas ficam só em memória até a B-04).
   ChargePointStatusQuery                                         [B-06]
     Optional<StationStatus> getStation(String chargeBoxId)
     List<ConnectorState> getConnectors(String chargeBoxId)
     boolean isOnline(String chargeBoxId)
+    StationStatus(String chargeBoxId, boolean online, Instant lastHeartbeatAt)
+    ConnectorState(int connectorId, String status, String errorCode,
+                   Instant statusTimestamp)
+   lastHeartbeatAt, status, errorCode e statusTimestamp podem ser nulos.
+   Estação desconhecida: vazio, lista vazia e false. O conector 0, se
+   informado, representa a estação inteira; conector sem status fica ausente.
+  Uso de RemoteChargingCommands e ChargePointStatusQuery antes da parte 2 da B-06:
+   Ainda não há implementação. Um bean que exija essas interfaces impede o SteVe
+   de subir: usar ObjectProvider ou um bean ligado por feature flag (seção 6.3).
+   Stubs só para testes, fora do pacote do servidor, em
+   src/test/java/de/rwth/idsg/steve/service/stub: StubRemoteChargingCommands,
+   StubChargePointStatusQuery e OcppTransactionFinalizedFixtures. Usar com new
+   ou @Import.
   ReservationService (para o app)                                [B-16]
   SiteLimitProvider (implementado pelo C, consumido pelo B)      [B-12 / C-21]
     Optional<PowerLimit> currentLimit(long locationId, Instant at)

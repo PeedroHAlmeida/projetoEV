@@ -188,7 +188,7 @@ segurança do painel/API (Grupo C).
                   excesso de leituras tardias não gera recálculo sem limite.
 
 [B-06] Contratos de integração do núcleo OCPP                    [novo]
-  Status        : pendente
+  Status        : em desenvolvimento (parte 1 pronta, aguarda C e D)
   Prioridade    : Crítica
   Complexidade  : Média (2)
   Descrição     : Implementar os contratos que o B fornece (INTEGRACAO.txt,
@@ -205,7 +205,18 @@ segurança do painel/API (Grupo C).
   Arquivos      : service/notification/OcppTransactionFinalized.java (novo),
                   service/RemoteChargingCommands.java (novo),
                   service/ChargePointStatusQuery.java (novo),
-                  service/ChargePointServiceClient.java
+                  src/test/.../service/stub/* (novo),
+                  service/ChargePointServiceClient.java (só na parte 2)
+  Parte 2       : - a revision do evento não pode ser só a de
+                    transaction_energy: ela não sobe quando muda apenas o tipo
+                    de fechamento (provável coluna própria, com migração);
+                  - estação JSON que não responde pode deixar a tarefa
+                    pendente para sempre: getResult deve devolver ERROR por
+                    tempo;
+                  - repetir na fachada as validações de idTag e de transação
+                    ativa, hoje em OcppOperationsService;
+                  - definir a conciliação de eventos perdidos numa queda do
+                    servidor (com o C, antes da C-05).
   Dependências  : interfaces: nenhuma; implementação: B-02, B-03, B-05
   Conclusão     : Interfaces publicadas e aprovadas por C e D; testes provam
                   publicação única pós-commit e republicação na correção;
