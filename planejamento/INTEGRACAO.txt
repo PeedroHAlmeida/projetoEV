@@ -36,8 +36,8 @@
   B-04  <- C-01  identidade do usuário que dispara o comando (opcional; usar
                  "sistema" até a C-01)
   C-03  <- D-01  variáveis de ambiente/segredos definidos
-  C-05  <- B-06  evento OcppTransactionFinalized (stub na semana 1, real na
-                 onda 1.2, depois de B-02, B-03 e B-05)
+  C-05  <- B-06  evento OcppTransactionFinalized (stub na onda 1.1, depois
+                 de concluir a B-02; real na onda 1.2, depois da B-05)
   C-06  <- B-06  fachada RemoteChargingCommands
   C-07  <- D-01  secret manager para as credenciais do gateway
   D-06  <- C-01  papéis e regras de acesso (stub até a C-01)
@@ -136,8 +136,10 @@
    Garantias: publicado após o commit; uma vez por revisão; revision começa em 1
    e incrementa a cada correção (consumidor deve ser idempotente por
    transactionPk + revision e recalcular quando a revisão aumentar).
-   energyWh nulo não equivale a zero: o consumidor não deve cobrar a sessão
-   automaticamente. Leituras tardias podem gerar várias revisões.
+   Cobrança automática: só com energyWh preenchido e needsReview = false.
+   energyWh nulo não equivale a zero, e pode haver energia preenchida com
+   needsReview = true (valor suspeito). Dados tardios podem gerar várias
+   revisões e mudar a energia ou a marca depois do fim da sessão.
   OcppStationAvailabilityChanged                                 [B-07]
     String chargeBoxId; boolean online; Instant since; String reason
   Eventos existentes (mantidos sem mudanças incompatíveis):
@@ -317,10 +319,10 @@
 --------------------------------------------------------------------------------
  7. MARCOS DE INTEGRAÇÃO
 --------------------------------------------------------------------------------
- M0 (semana 1)  : contratos B-06 (stubs), padrões da D-06 e matriz de papéis
-                  publicados.
+ M0 (semana 1)  : padrões da D-06 e matriz de papéis publicados.
  M1 (semana 4)  : D-02 e D-03 integradas (build sem banco externo, CI); C-01 e
-                  C-04 integradas; B-02/B-03 integradas.
+                  C-04 integradas; contratos B-06 (stubs) publicados;
+                  B-02/B-03 integradas.
  M2 (semana 8)  : cobrança ponta a ponta em homologação com o simulador
                   (B-05 + B-06 real -> C-05 -> D-09); HTTPS/WSS (D-05 + B-09).
  M3 (semana 12) : MVP: motorista se cadastra, paga e recarrega em um carregador

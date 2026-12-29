@@ -116,8 +116,10 @@ segurança do painel/API (Grupo C).
                   testes existentes continuam verdes. Não se aplica às
                   transações anteriores à B-02; falhas de cálculo são refeitas
                   pela B-05.
-  Falta         : TODO das paradas inválidas; teste em MySQL; segunda revisão
-                  de segurança. Regras detalhadas em docs/b/energia.md.
+  Falta         : integrar a branch b/B-02-revisao-energia, que corrige os
+                  achados da segunda revisão de segurança e o TODO das paradas
+                  inválidas. A suíte passou em MySQL 8.4 antes dessa correção e
+                  em MariaDB 10.11 depois dela. Regras em docs/b/energia.md.
 
 [B-03] Sinalizar transações não autorizadas                      [OCP-03]
   Status        : pendente
@@ -165,8 +167,15 @@ segurança do painel/API (Grupo C).
                   tardio chega (fila offline da estação), concilia sem duplicar
                   e republica o evento corrigido (ver B-06). Limites
                   configuráveis em steve.ocpp.orphan-transactions.*.
-                  Refaz também o cálculo de energia das transações encerradas
-                  depois da B-02 que ficaram sem linha em transaction_energy.
+                  Energia (antes da C-05):
+                  - refazer os cálculos que falharam: transação encerrada sem
+                    linha em transaction_energy, ou com linha calculada antes
+                    da última parada ou leitura recebida (valor antigo);
+                  - limitar o recálculo por leituras tardias (prazo após o fim
+                    e quantidade de leituras), antecipando essa parte da B-18:
+                    hoje cada mensagem relê todas as leituras da transação;
+                  - definir a data de corte, para que transações anteriores à
+                    B-02 não ganhem energia por causa de dados tardios.
   Arquivos      : service/TransactionService.java,
                   service/CentralSystemService16_Service.java,
                   repository/impl/TransactionRepositoryImpl.java,
@@ -175,7 +184,8 @@ segurança do painel/API (Grupo C).
   Conclusão     : Nenhuma transação aberta além do limite; testes de integração
                   cobrem reboot, offline prolongado e stop tardio; nenhuma
                   transação é fechada duas vezes; um cálculo de energia que
-                  falhou é refeito sem ação manual.
+                  falhou é refeito sem ação manual, mesmo com linha existente;
+                  excesso de leituras tardias não gera recálculo sem limite.
 
 [B-06] Contratos de integração do núcleo OCPP                    [novo]
   Status        : pendente
@@ -404,7 +414,8 @@ segurança do painel/API (Grupo C).
   Descrição     : Particionamento ou arquivamento de connector_meter_value,
                   connector_status e eventos; política de retenção configurável
                   (preservando o que a cobrança e o fiscal exigem, conforme o C);
-                  revisão de índices com base no slow query log.
+                  revisão de índices com base no slow query log. O limite de
+                  recálculo da energia foi antecipado para a B-05.
   Arquivos      : migrações, repository/impl/OcppServerRepositoryImpl.java,
                   TransactionRepositoryImpl.java, EventRepositoryImpl.java
   Dependências  : B-10 (métricas), C-12 (prazos fiscais de retenção)
