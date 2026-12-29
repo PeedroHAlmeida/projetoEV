@@ -188,12 +188,80 @@ public class TransactionEnergyFlowIT {
         transactionService.stop(tx);
         assertEnergy(tx, null, 1, EnergyReviewReason.NO_DATA);
 
-        // the reading raises no reason of its own: only the stored one keeps the flag
         service.meterValues(meterValues(tx, 30, "8000"), CHARGE_BOX);
-        assertEnergy(tx, 7000L, 2, EnergyReviewReason.NO_DATA);
+        assertEnergy(tx, 7000L, 2, EnergyReviewReason.NO_DATA, EnergyReviewReason.LATE_DATA_CHANGED);
 
+        // the reading raises no reason of its own: only the stored ones keep the flag
         service.meterValues(meterValues(tx, 30, "8000"), CHARGE_BOX);
-        assertEnergy(tx, 7000L, 2, EnergyReviewReason.NO_DATA);
+        assertEnergy(tx, 7000L, 2, EnergyReviewReason.NO_DATA, EnergyReviewReason.LATE_DATA_CHANGED);
+    }
+
+    @Test
+    public void unassignedReadingsAfterManualStopAreIgnored() {
+        int tx = startTransaction(1000);
+        service.meterValues(meterValues(tx, 30, "5000"), CHARGE_BOX);
+        service.meterValues(unassigned(start.plusMinutes(40), "6000"), CHARGE_BOX);
+        transactionService.stop(tx);
+        assertEnergy(tx, 5000L, 1);
+
+        // not energy of this transaction. the second message triggers the calculation
+        service.meterValues(unassigned(DateTime.now().plusSeconds(30), "9000"), CHARGE_BOX);
+        service.meterValues(meterValues(tx, 20, "4000"), CHARGE_BOX);
+        assertEquals(4, dslContext.fetchCount(CONNECTOR_METER_VALUE));
+        assertEnergy(tx, 5000L, 1);
+    }
+
+    @Test
+    public void lateReadingThatChangesAManualStopIsFlagged() {
+        int tx = startTransaction(1000);
+        service.meterValues(meterValues(tx, 30, "5000"), CHARGE_BOX);
+        transactionService.stop(tx);
+        assertEnergy(tx, 4000L, 1);
+
+        service.meterValues(meterValues(tx, 50, "6000"), CHARGE_BOX);
+        assertEnergy(tx, 5000L, 2, EnergyReviewReason.LATE_DATA_CHANGED);
+    }
+
+    @Test
+    public void rejectedStopBeforeManualStopKeepsTheFlag() {
+        int tx = startTransaction(1000);
+        service.meterValues(meterValues(tx, 30, "5000"), CHARGE_BOX);
+        service.stopTransaction(stop(tx, 900), CHARGE_BOX);
+        assertEnergy(tx, null, 0, EnergyReviewReason.REJECTED_STOP);
+
+        transactionService.stop(tx);
+        assertEnergy(tx, 4000L, 1, EnergyReviewReason.REJECTED_STOP);
+    }
+
+    @Test
+    public void rejectedStopAfterManualStopIsFlagged() {
+        int tx = startTransaction(1000);
+        service.meterValues(meterValues(tx, 30, "5000"), CHARGE_BOX);
+        transactionService.stop(tx);
+        assertEnergy(tx, 4000L, 1);
+
+        service.stopTransaction(stop(tx, 900), CHARGE_BOX);
+        assertEnergy(tx, 4000L, 2, EnergyReviewReason.REJECTED_STOP);
+
+        service.stopTransaction(stop(tx, 900), CHARGE_BOX);
+        assertEnergy(tx, 4000L, 2, EnergyReviewReason.REJECTED_STOP);
+
+        // the value of the station wins, but the transaction was finalized with a flag already
+        service.stopTransaction(stop(tx, 8500), CHARGE_BOX);
+        assertEnergy(tx, 7500L, 3, EnergyReviewReason.REJECTED_STOP);
+    }
+
+    @Test
+    public void readingsOfARejectedStopAreStoredAndFlagged() {
+        int tx = startTransaction(1000);
+        service.meterValues(meterValues(tx, 30, "5000"), CHARGE_BOX);
+        transactionService.stop(tx);
+
+        var rejected = stop(tx, 900).withTransactionData(meterValues(tx, 50, "6000").getMeterValue());
+        service.stopTransaction(rejected, CHARGE_BOX);
+
+        assertEquals(2, dslContext.fetchCount(CONNECTOR_METER_VALUE));
+        assertEnergy(tx, 5000L, 2, EnergyReviewReason.REJECTED_STOP, EnergyReviewReason.LATE_DATA_CHANGED);
     }
 
     @Test
@@ -385,6 +453,16 @@ public class TransactionEnergyFlowIT {
             .withConnectorId(1)
             .withTransactionId(transactionId)
             .withMeterValue(new MeterValue().withTimestamp(start.plusMinutes(minute)).withSampledValue(sample));
+    }
+
+    private MeterValuesRequest unassigned(DateTime timestamp, String value) {
+        var sample = new SampledValue()
+            .withValue(value)
+            .withUnit(UnitOfMeasure.WH)
+            .withMeasurand(Measurand.ENERGY_ACTIVE_IMPORT_REGISTER);
+        return new MeterValuesRequest()
+            .withConnectorId(1)
+            .withMeterValue(new MeterValue().withTimestamp(timestamp).withSampledValue(sample));
     }
 
     private void assertEnergy(int transactionPk, Long energyWh, int revision, EnergyReviewReason... reasons) {
