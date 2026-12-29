@@ -52,7 +52,8 @@ segurança do painel/API (Grupo C).
   - Transação sem StopTransaction fica aberta para sempre (só parada manual).
   - O resultado de validateStart() é ignorado (transação inválida é gravada
     igual às outras).
-  - A energia por transação não é persistida (só calculada na exibição).
+  - A energia por transação é persistida desde a B-02 (transaction_energy), mas
+    a notificação ao usuário ainda usa o cálculo antigo (stop - start).
   - TaskStore só em memória, sem limite (vazamento de memória, perde histórico).
   - SOAP sem autenticação da estação; 1.2/1.5/SOAP habilitados por padrão.
   - DataTransfer recebido é sempre REJECTED.
@@ -70,7 +71,7 @@ segurança do painel/API (Grupo C).
 ------------------------------ ETAPA 1 - MVP -----------------------------------
 
 [B-01] Validação em bancada com carregadores reais e simulador   [OCP-01]
-  Status        : pendente
+  Status        : em desenvolvimento (testes e documentos integrados em 26/12/2026)
   Prioridade    : Crítica
   Complexidade  : Alta (3)
   Descrição     : Montar a bancada com os modelos de carregador-alvo e um
@@ -84,19 +85,23 @@ segurança do painel/API (Grupo C).
   Arquivos      : ocpp/**, service/CentralSystemService16_Service.java,
                   src/test/.../certification/ocpp16/*, docs/compatibilidade (novo)
   Dependências  : nenhuma para os perfis 0/1; B-09 e D-05 para os perfis 2/3
+  Partes        : (1) ensaio do roteiro com simulador: pode ser feito já;
+                  (2) bancada com 2 modelos comerciais, perfis 0/1: quando
+                  houver carregadores; (3) perfis 2/3: depois da B-09.
+                  A espera pelos carregadores não bloqueia B-03 a B-07.
   Conclusão     : Roteiro aprovado em pelo menos 2 modelos comerciais; matriz
                   publicada; defeitos críticos corrigidos ou com tarefa aberta.
 
 [B-02] Medição confiável de energia por transação                [OCP-07]
-  Status        : pendente
+  Status        : em desenvolvimento (código integrado em 26/12/2026)
   Prioridade    : Crítica
   Complexidade  : Média (2)
-  Descrição     : Normalizar unidades (Wh/kWh) e measurands
-                  (Energy.Active.Import.Register, Power.Active.Import, SoC).
+  Descrição     : Normalizar unidades (Wh/kWh) da energia
+                  (Energy.Active.Import.Register). Potência e SoC: ver B-24.
                   Calcular e persistir a energia entregue (Wh, inteiro) no
                   encerramento: stop - start, com fallback para o último meter
                   value. Tratar o TODO de meter values de paradas inválidas
-                  (CentralSystemService16_Service, linha ~285). Detectar leitura
+                  (CentralSystemService16_Service, linha ~292). Detectar leitura
                   regressiva ou valor absurdo e marcar a transação para revisão.
   Arquivos      : repository/impl/TransactionRepositoryImpl.java,
                   repository/impl/OcppServerRepositoryImpl.java,
@@ -104,9 +109,17 @@ segurança do painel/API (Grupo C).
                   service/CentralSystemService16_Service.java,
                   nova migração V1_2_<ts>__b_transaction_energy.sql
   Dependências  : nenhuma
-  Conclusão     : Toda transação encerrada tem energy_wh persistido; testes
-                  cobrem Wh/kWh, decimais, ausência de meter values e reset de
-                  medidor; os testes existentes continuam verdes.
+  Conclusão     : Toda transação encerrada tem linha em transaction_energy, com
+                  energy_wh preenchido ou, se a energia for desconhecida, NULL
+                  e marca de revisão (nunca zero); testes cobrem Wh/kWh,
+                  decimais, ausência de meter values e reset de medidor; os
+                  testes existentes continuam verdes. Não se aplica às
+                  transações anteriores à B-02; falhas de cálculo são refeitas
+                  pela B-05.
+  Falta         : integrar a branch b/B-02-revisao-energia, que corrige os
+                  achados da segunda revisão de segurança e o TODO das paradas
+                  inválidas. A suíte passou em MySQL 8.4 antes dessa correção e
+                  em MariaDB 10.11 depois dela. Regras em docs/b/energia.md.
 
 [B-03] Sinalizar transações não autorizadas                      [OCP-03]
   Status        : pendente
@@ -154,6 +167,15 @@ segurança do painel/API (Grupo C).
                   tardio chega (fila offline da estação), concilia sem duplicar
                   e republica o evento corrigido (ver B-06). Limites
                   configuráveis em steve.ocpp.orphan-transactions.*.
+                  Energia (antes da C-05):
+                  - refazer os cálculos que falharam: transação encerrada sem
+                    linha em transaction_energy, ou com linha calculada antes
+                    da última parada ou leitura recebida (valor antigo);
+                  - limitar o recálculo por leituras tardias (prazo após o fim
+                    e quantidade de leituras), antecipando essa parte da B-18:
+                    hoje cada mensagem relê todas as leituras da transação;
+                  - definir a data de corte, para que transações anteriores à
+                    B-02 não ganhem energia por causa de dados tardios.
   Arquivos      : service/TransactionService.java,
                   service/CentralSystemService16_Service.java,
                   repository/impl/TransactionRepositoryImpl.java,
@@ -161,7 +183,9 @@ segurança do painel/API (Grupo C).
   Dependências  : B-02
   Conclusão     : Nenhuma transação aberta além do limite; testes de integração
                   cobrem reboot, offline prolongado e stop tardio; nenhuma
-                  transação é fechada duas vezes.
+                  transação é fechada duas vezes; um cálculo de energia que
+                  falhou é refeito sem ação manual, mesmo com linha existente;
+                  excesso de leituras tardias não gera recálculo sem limite.
 
 [B-06] Contratos de integração do núcleo OCPP                    [novo]
   Status        : pendente
@@ -175,8 +199,9 @@ segurança do painel/API (Grupo C).
                   (startRemote/stopRemote/getResult) sobre
                   ChargePointServiceClient, para C e D não conhecerem as tasks;
                   (c) consulta ChargePointStatusQuery (estação online,
-                  conectores e status). Entregar primeiro as interfaces com
-                  stub (semana 1) e depois a implementação real.
+                  conectores e status). Parte 1: interfaces com stub, antes da
+                  B-03. Parte 2: implementação real, depois da B-05. O campo
+                  energyWh aceita vazio (energia desconhecida, ver B-02).
   Arquivos      : service/notification/OcppTransactionFinalized.java (novo),
                   service/RemoteChargingCommands.java (novo),
                   service/ChargePointStatusQuery.java (novo),
@@ -273,6 +298,28 @@ segurança do painel/API (Grupo C).
   Dependências  : D-02, D-03, B-05
   Conclusão     : Suíte verde e obrigatória no pipeline de PR.
 
+[B-25] Conexão derrubada na primeira rajada de mensagens         [novo]
+  Status        : pendente
+  Prioridade    : Média
+  Complexidade  : Baixa (1)
+  Descrição     : Com várias estações enviando mensagens ao mesmo tempo logo
+                  após a subida do servidor, uma delas pode ter a conexão
+                  fechada (código 1011) com MessageDispatchingException: "The
+                  application context is not ready" no canal ocppInChannel.
+                  Visto uma vez em 29/12/2026 no Issue2107IT, que passou em
+                  duas repetições. Causa provável: condição de corrida em
+                  AbstractMessageChannel.assertApplicationRunning (Spring
+                  Integration 7.1.1). Não vem da B-01 nem da B-02. Confirmar a
+                  causa, verificar se há versão corrigida e, se não houver,
+                  contornar no CSMS (ex.: inicializar os canais antes de aceitar
+                  conexões).
+  Arquivos      : config/MessagingConfiguration.java,
+                  src/test/.../issues/Issue2107IT.java; pom.xml (aprovação do D)
+                  se a solução for trocar de versão
+  Dependências  : nenhuma
+  Conclusão     : Um teste que reproduz a corrida falha antes da correção e
+                  passa depois; Issue2107IT estável em execuções repetidas.
+
 ------------------------- ETAPA 2 - PRODUTO COMPLETO ---------------------------
 
 [B-12] Gerenciamento dinâmico de carga por local                 [OCP-09]
@@ -367,7 +414,8 @@ segurança do painel/API (Grupo C).
   Descrição     : Particionamento ou arquivamento de connector_meter_value,
                   connector_status e eventos; política de retenção configurável
                   (preservando o que a cobrança e o fiscal exigem, conforme o C);
-                  revisão de índices com base no slow query log.
+                  revisão de índices com base no slow query log. O limite de
+                  recálculo da energia foi antecipado para a B-05.
   Arquivos      : migrações, repository/impl/OcppServerRepositoryImpl.java,
                   TransactionRepositoryImpl.java, EventRepositoryImpl.java
   Dependências  : B-10 (métricas), C-12 (prazos fiscais de retenção)
@@ -387,6 +435,18 @@ segurança do painel/API (Grupo C).
   Dependências  : C-09
   Conclusão     : Testes provam que nenhuma consulta do B devolve dados de outro
                   tenant.
+
+[B-24] Normalização de potência e SoC                            [OCP-07, parte]
+  Status        : pendente
+  Prioridade    : Baixa
+  Complexidade  : Baixa (1)
+  Descrição     : Normalizar as leituras de Power.Active.Import (W/kW) e SoC (%)
+                  para exibição e uso pelas outras tarefas. Separada da B-02
+                  porque não entra no cálculo da energia.
+  Arquivos      : service/energy/, repository/impl/TransactionRepositoryImpl.java
+  Dependências  : B-02, B-01 (measurands e unidades que os equipamentos enviam)
+  Conclusão     : Potência em W e SoC em % disponíveis por transação; testes
+                  cobrem W/kW, leituras por fase e valores inválidos.
 
 ------------------------ ETAPA 3 - AVANÇADO E ESCALA ---------------------------
 
@@ -447,20 +507,35 @@ segurança do painel/API (Grupo C).
 ================================================================================
  5. ORDEM DE IMPLEMENTAÇÃO
 ================================================================================
- Onda 1.1 (semanas 1-4) : B-06 (interfaces/stubs na semana 1), B-02, B-03,
-                          B-04, B-07, B-01 (perfis 0/1)
- Onda 1.2 (semanas 5-8) : B-05, B-06 (implementação real), B-09, B-08, B-10
+ Revisada em 29/12/2026. Ordem da Etapa 1:
+  1. CI: rodar os testes *IT no main, em MySQL e MariaDB, com os grupos que
+     usam a porta 8080 em etapas separadas. Antecipa parte da D-03; o arquivo
+     .github/workflows/main.yml é do D (aprovação obrigatória).
+  2. B-02: concluir o que falta.
+  3. B-06, parte 1: interfaces e stubs (C-05, C-06 e D-06 dependem deles).
+  4. B-03
+  5. B-05
+  6. B-06, parte 2: implementação real.
+  7. B-04 e B-07: em paralelo aos itens 4 a 6 se houver outra pessoa; senão,
+     depois deles.
+  8. B-25, B-10 (após a D-02), B-09 (após a D-05), B-08 (após a B-09), B-11
+     (após a D-03).
+  B-01, fora da fila: ensaio com simulador após o item 2; bancada real quando
+  houver carregadores; perfis 2/3 após a B-09.
+
+ Onda 1.1 (semanas 1-4) : itens 1 a 5 e ensaio da B-01
+ Onda 1.2 (semanas 5-8) : itens 6 e 7, B-25, B-10, B-09, B-08
  Onda 1.3 (semanas 9-12): B-11, B-01 (perfis 2/3), correções da bancada
  Etapa 2                : B-19 (assim que a C-09 sair) -> B-12 -> B-16 -> B-13
-                          -> B-14 -> B-18 -> B-15 -> B-17 (fecha a etapa)
+                          -> B-14 -> B-18 -> B-24 -> B-15 -> B-17 (fecha a etapa)
  Etapa 3                : B-20 e B-21 em paralelo -> B-23 -> B-22
 
  Sequência interna obrigatória (mesmo arquivo CentralSystemService16_Service):
- B-02 -> B-03 -> B-05 -> B-06 -> B-15. Não abrir PRs simultâneos que alterem
+ B-02 -> B-03 -> B-05 -> B-06 (parte 2) -> B-15. Não abrir PRs simultâneos que alterem
  esse arquivo; fazer rebase em cadeia.
 
 ================================================================================
  6. RESUMO
 ================================================================================
- Etapa 1: 11 tarefas, 23 pontos | Etapa 2: 8 tarefas, 23 pontos |
- Etapa 3: 4 tarefas, 17 pontos  | Total: 23 tarefas, 63 pontos
+ Etapa 1: 12 tarefas, 24 pontos | Etapa 2: 9 tarefas, 24 pontos |
+ Etapa 3: 4 tarefas, 17 pontos  | Total: 25 tarefas, 65 pontos
