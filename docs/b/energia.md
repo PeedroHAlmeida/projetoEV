@@ -14,7 +14,8 @@ Os dados brutos (`transaction_start`, `transaction_stop`, `connector_meter_value
 
 A marca de revisão de uma transação finalizada é permanente: os motivos já gravados são somados aos novos,
 e nenhum dado posterior os remove. Só uma conferência humana pode retirá-la, e ainda não há tela para isso
-(D-06/D-09). Com `revision` 0, `REJECTED_STOP` é substituído quando a transação é finalizada.
+(D-06/D-09). Com `revision` 0, `REJECTED_STOP` é substituído se a estação finalizar a transação com um stop
+aceito, e mantido se a parada for manual.
 
 Transação sem linha significa "não calculado": as anteriores à B-02 não são preenchidas.
 
@@ -24,6 +25,11 @@ Transação sem linha significa "não calculado": as anteriores à B-02 não sã
 - Parada manual (painel ou API).
 - MeterValues com `transactionId` de uma transação já parada (a leitura tardia é gravada).
 - StopTransaction rejeitado em transação aberta: linha sem valor, com `REJECTED_STOP`.
+- StopTransaction rejeitado depois de uma parada manual: recálculo, com `REJECTED_STOP`.
+
+As leituras enviadas num StopTransaction rejeitado são gravadas na transação, como qualquer dado recebido.
+Elas podem entrar no cálculo de uma parada manual, que nesse caso fica marcada para revisão. Um stop rejeitado
+depois de um stop aceito da estação (em geral, uma repetição) não altera o resultado.
 
 Uma falha no cálculo não muda a resposta ao carregador: é registrada no log com o número da transação,
 e `TransactionEnergyService.recalculate(pk)` refaz o cálculo. Não há varredura automática (ver B-05).
@@ -37,8 +43,10 @@ e `TransactionEnergyService.recalculate(pk)` refaz o cálculo. Não há varredur
 Leitura de energia: measurand ausente ou `Energy.Active.Import.Register`; unidade ausente, `Wh` ou `kWh`;
 formato diferente de `SignedData`; valor numérico não negativo; sem fase (fases não são somadas);
 location ausente ou `Outlet` (`Inlet` só se não houver outra). Leituras com `transactionId` valem de
-5 minutos antes do início até 5 minutos depois do fim (na parada manual, sem limite final). Leituras sem
-`transactionId` valem apenas entre o início e o fim, e não disparam recálculo quando chegam depois.
+5 minutos antes do início até 5 minutos depois do fim (na parada manual, sem limite final, porque o carro pode
+continuar carregando). Leituras sem `transactionId` valem apenas entre o início e o fim (na parada manual, o
+momento em que o operador encerrou; nunca depois do início da transação seguinte), e não disparam recálculo
+quando chegam depois.
 
 O resultado é arredondado para baixo.
 
@@ -62,7 +70,8 @@ O medidor é considerado em regressão quando uma leitura fica mais de 1 Wh abai
 | `SAMPLES_MISMATCH` | Leitura acima do `meterStop`, ou leitura `Transaction.End` diferente dele, além de `max(100 Wh, 2%)` |
 | `NEXT_TRANSACTION_ESTIMATE` | Valor vindo do início da transação seguinte |
 | `IMPLAUSIBLE_VALUE` | Acima do limite por sessão ou de potência média. Na parada manual com leituras, a duração vai até a última leitura usada, porque o horário da parada é estimado |
-| `REJECTED_STOP` | StopTransaction rejeitado; a transação continua aberta |
+| `REJECTED_STOP` | StopTransaction rejeitado, com a transação aberta ou parada manualmente |
+| `LATE_DATA_CHANGED` | A energia de uma parada manual mudou depois de calculada |
 
 ## Configuração
 
@@ -87,8 +96,9 @@ steve:
 - Limitar o recálculo causado por excesso de leituras tardias (B-18).
 - Varrer transações sem linha ou com cálculo falho (B-05). Até lá, linha ausente significa não cobrar.
 - Limpar `transaction_energy` ao importar um ZIP antigo (hoje há apenas um aviso no log).
-- Leitura tardia pode mudar a energia de uma parada manual sem marca de revisão anterior: a C-05 deve
-  conferir transações com `revision` maior que 1.
+- Refazer também cálculos que falharam sobre uma linha já existente: ela mantém o valor antigo (B-05).
+- A energia pode mudar depois do fim (`revision` maior que 1). Na parada manual, a mudança marca a transação
+  para revisão; quando a estação encerra depois da parada manual, vale o valor dela, sem marca.
 
 ## Pendências de validação
 

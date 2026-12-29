@@ -142,6 +142,9 @@ public class TransactionEnergyRepositoryImpl implements TransactionEnergyReposit
         }
         if (transaction.getStopEventActor() == TransactionStopEventActor.station) {
             window = window.and(CONNECTOR_METER_VALUE.VALUE_TIMESTAMP.le(transaction.getStopTimestamp()));
+        } else if (transaction.getStopEventActor() == TransactionStopEventActor.manual) {
+            // the stop timestamp is an estimate, but the connector is not ours anymore after the person stopped it
+            window = window.and(CONNECTOR_METER_VALUE.VALUE_TIMESTAMP.le(transaction.getStopEventTimestamp()));
         }
 
         records.addAll(ctx.selectFrom(CONNECTOR_METER_VALUE)
