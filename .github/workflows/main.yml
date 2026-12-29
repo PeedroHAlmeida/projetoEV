@@ -68,9 +68,15 @@ jobs:
       - name: Build with Maven
         run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} clean package --file pom.xml
 
-      - name: Run integration tests (*IT)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} -Dtest='*IT' test --file pom.xml
+      - name: Run integration tests (*IT, without Ocpp16*IT)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} -Dtest='*IT,!Ocpp16*IT' test --file pom.xml
+
+      # These start the server on a fixed port. Spring keeps the contexts of a JVM open, so classes with different
+      # settings would compete for the port. Therefore, each class gets its own JVM.
+      - name: Run OCPP 1.6 certification tests (Ocpp16*IT)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} -Dtest='Ocpp16*IT' -DreuseForks=false test --file pom.xml
 
       - name: Start the app and visit signin web page
         run: |
