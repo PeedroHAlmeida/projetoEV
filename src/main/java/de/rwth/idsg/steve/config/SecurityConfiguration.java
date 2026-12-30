@@ -18,11 +18,17 @@
  */
 package de.rwth.idsg.steve.config;
 
+import de.rwth.idsg.steve.identity.Roles;
+import de.rwth.idsg.steve.web.api.ApiControllerAdvice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -31,7 +37,9 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * @author Sevket Goekay <sevketgokay@gmail.com>
@@ -41,6 +49,7 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 @RequiredArgsConstructor
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfiguration {
 
     /**
@@ -69,7 +78,15 @@ public class SecurityConfiguration {
                         WebSocketConfiguration.PATH_INFIX + "**",
                         "/WEB-INF/views/**" // https://github.com/spring-projects/spring-security/issues/13285#issuecomment-1579097065
                     ).permitAll()
-                    .requestMatchers(prefix + "/**").hasAuthority("ADMIN")
+                    // C-01: RBAC rules for /manager/**
+                    .requestMatchers(prefix + "/settings/**", prefix + "/about/**")
+                        .hasAuthority(Roles.ADMIN)
+                    .requestMatchers(prefix + "/operations/**")
+                        .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR)
+                    .requestMatchers(HttpMethod.GET, prefix + "/**")
+                        .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.FINANCEIRO, Roles.SUPORTE)
+                    .requestMatchers(prefix + "/**")
+                        .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR)
             )
             // SOAP stations are making POST calls for communication. even though the following path is permitted for
             // all access, there is a global default behaviour from spring security: enable CSRF for all POSTs.
@@ -83,12 +100,54 @@ public class SecurityConfiguration {
 
     @Bean
     @Order(1)
-    public SecurityFilterChain apiKeyFilterChain(HttpSecurity http, ApiAuthenticationManager apiAuthenticationManager) throws Exception {
-        return http.securityMatcher(SteveProperties.API_MAPPING + "/**")
+    public SecurityFilterChain apiKeyFilterChain(
+            HttpSecurity http,
+            ApiAuthenticationManager apiAuthenticationManager,
+            ObjectMapper jacksonObjectMapper) throws Exception {
+
+        final String apiBase = SteveProperties.API_MAPPING;
+
+        return http.securityMatcher(apiBase + "/**")
             .csrf(k -> k.disable())
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilter(new BasicAuthenticationFilter(apiAuthenticationManager, apiAuthenticationManager))
-            .authorizeHttpRequests(k -> k.anyRequest().authenticated())
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(apiAuthenticationManager)
+                .accessDeniedHandler(apiAccessDeniedHandler(jacksonObjectMapper))
+            )
+            // C-01: Explicit RBAC rules (deny-by-default; replaces open authenticated())
+            .authorizeHttpRequests(req -> req
+                .requestMatchers(apiBase + "/v1/operations/**")
+                    .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.INTEGRACAO)
+                .requestMatchers(apiBase + "/v1/webUsers/**")
+                    .hasAuthority(Roles.ADMIN)
+                .requestMatchers(HttpMethod.GET,
+                    apiBase + "/v1/statistics/**",
+                    apiBase + "/v1/transactions/**",
+                    apiBase + "/v1/ocppTags/**"
+                ).hasAnyAuthority(
+                    Roles.ADMIN, Roles.OPERADOR, Roles.FINANCEIRO, Roles.SUPORTE, Roles.INTEGRACAO
+                )
+                .requestMatchers(apiBase + "/v1/transactions/**", apiBase + "/v1/ocppTags/**")
+                    .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.INTEGRACAO)
+                .anyRequest()
+                    .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.INTEGRACAO)
+            )
             .build();
+    }
+
+    private static AccessDeniedHandler apiAccessDeniedHandler(ObjectMapper jacksonObjectMapper) {
+        return (request, response, accessDeniedException) -> {
+            HttpStatus status = HttpStatus.FORBIDDEN;
+            var apiResponse = ApiControllerAdvice.createResponse(
+                request.getRequestURL().toString(),
+                status,
+                "Acesso negado: você não possui permissão para esta operação."
+            );
+            response.setStatus(status.value());
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding("UTF-8");
+            response.getWriter().print(jacksonObjectMapper.writeValueAsString(apiResponse));
+        };
     }
 }
