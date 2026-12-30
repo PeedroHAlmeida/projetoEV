@@ -88,6 +88,12 @@ public class SecurityConfiguration {
                     .requestMatchers(prefix + "/**")
                         .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR)
             )
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.deny())
+                .referrerPolicy(ref -> ref.policy(
+                    org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN
+                ))
+            )
             // SOAP stations are making POST calls for communication. even though the following path is permitted for
             // all access, there is a global default behaviour from spring security: enable CSRF for all POSTs.
             // we need to disable CSRF for SOAP paths explicitly.
@@ -125,7 +131,8 @@ public class SecurityConfiguration {
                     apiBase + "/v1/statistics/**",
                     apiBase + "/v1/transactions/**",
                     apiBase + "/v1/ocppTags/**",
-                    apiBase + "/v1/locations/**"
+                    apiBase + "/v1/locations/**",
+                    apiBase + "/v1/reports/**"
                 ).hasAnyAuthority(
                     Roles.ADMIN, Roles.OPERADOR, Roles.FINANCEIRO, Roles.SUPORTE, Roles.INTEGRACAO
                 )
