@@ -1,0 +1,18 @@
+replicaCount: 3
+
+image:
+  repository: ghcr.io/peedrohalmeida/projetoev
+  tag: "1.0.0-escala"
+  pullPolicy: IfNotPresent
+
+service:
+  port: 8180
+
+ingress:
+  enabled: true
+  tls: true
+  stickySessionHashKey: "$request_uri" # Consistent affinity by chargeBoxId
+
+probes:
+  livenessPath: /steve/actuator/health/liveness
+  readinessPath: /steve/actuator/health/readiness
