@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Projeto EV — Portal do Gestor de Frota (B2B)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span aria-hidden="true">🚚</span>
+      <h1>Portal do Gestor de Frota</h1>
+    </div>
+    <a class="btn secondary" style="width:auto;margin:0;text-decoration:none;" href="./index.html">App Motorista</a>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2>Filtros de Estações, Reservas &amp; Planos</h2>
+      <label for="filter-power">Potência mínima (kW)</label>
+      <input id="filter-power" type="number" min="3" value="22" />
+      <label for="filter-connector">Tipo de Conector</label>
+      <select id="filter-connector" style="width:100%;padding:0.65rem;border-radius:0.5rem;background:#0f172a;color:#f8fafc;border:1px solid #334155;">
+        <option value="ALL">Todos (Tipo 2 / CCS2 / CHAdeMO)</option>
+        <option value="TYPE2">AC Tipo 2</option>
+        <option value="CCS2">DC Rápido CCS2</option>
+      </select>
+      <button id="btn-save-fav" class="btn primary" type="button">Salvar preferências e favoritos</button>
+      <p id="fleet-msg" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card">
+      <h2>Centros de Custo &amp; Fatura Consolidada (GESTOR_FROTA)</h2>
+      <ul id="cost-centers" class="list">
+        <li>LOGISTICA-SP · Limite R$ 5.000,00 · Status: Ativo</li>
+        <li>COMERCIAL-RJ · Limite R$ 2.500,00 · Status: Ativo</li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    document.getElementById('btn-save-fav').addEventListener('click', () => {
+      const power = document.getElementById('filter-power').value;
+      const conn = document.getElementById('filter-connector').value;
+      localStorage.setItem('pev_driver_prefs', JSON.stringify({ minPowerKw: Number(power), connector: conn }));
+      document.getElementById('fleet-msg').textContent = `Preferências salvas: mínimo ${power} kW (${conn}).`;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Projeto EV — Painel Administrativo SPA</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1 data-i18n="title">Projeto EV — Painel do Operador</h1>
+      <p class="subtitle" data-i18n="subtitle">Gestão multi-tenant de estações OCPP, tarifas, frotas e SLA em tempo real</p>
+    </div>
+    <div class="controls">
+      <label for="tenant-select" class="sr-only">Tenant</label>
+      <select id="tenant-select" aria-label="Selecionar tenant">
+        <option value="1">Tenant 1 — Projeto EV</option>
+        <option value="2">Tenant 2 — Parceiro B2B</option>
+      </select>
+      <label for="lang-select" class="sr-only">Idioma</label>
+      <select id="lang-select" aria-label="Selecionar idioma">
+        <option value="pt-BR">PT-BR</option>
+        <option value="en">EN</option>
+        <option value="es">ES</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="layout">
+    <nav class="sidebar" aria-label="Seções administrativas">
+      <button class="nav-btn active" data-view="dashboard" data-i18n="navDashboard">Visão Geral</button>
+      <button class="nav-btn" data-view="stations" data-i18n="navStations">Console OCPP</button>
+      <button class="nav-btn" data-view="locations" data-i18n="navLocations">Locais &amp; Tarifas</button>
+      <button class="nav-btn" data-view="sla" data-i18n="navSla">SLA &amp; Tempo Real</button>
+    </nav>
+
+    <section class="content">
+      <div id="view-dashboard" class="view">
+        <h2 data-i18n="navDashboard">Visão Geral</h2>
+        <div class="kpi-grid">
+          <article class="kpi">
+            <span data-i18n="kpiRealtime">Stream SSE</span>
+            <strong id="sse-status">Conectando...</strong>
+          </article>
+          <article class="kpi">
+            <span data-i18n="kpiLocations">Locais Ativos</span>
+            <strong id="kpi-locations">—</strong>
+          </article>
+          <article class="kpi">
+            <span data-i18n="kpiTenant">Tenant Selecionado</span>
+            <strong id="kpi-tenant">1</strong>
+          </article>
+        </div>
+      </div>
+
+      <div id="view-stations" class="view hidden">
+        <h2 data-i18n="navStations">Console OCPP</h2>
+        <form id="ocpp-reset-form" class="card">
+          <label for="op-cbid">ChargeBox ID</label>
+          <input id="op-cbid" type="text" required placeholder="EV-SP-001" />
+          <label for="op-type">Tipo de Reset</label>
+          <select id="op-type">
+            <option value="SOFT">Soft Reset</option>
+            <option value="HARD">Hard Reset</option>
+          </select>
+          <button type="submit" class="btn">Enviar comando OCPP</button>
+        </form>
+        <p id="op-feedback" role="status" aria-live="polite"></p>
+      </div>
+
+      <div id="view-locations" class="view hidden">
+        <h2 data-i18n="navLocations">Locais &amp; Tarifas</h2>
+        <ul id="locations-list" class="list"></ul>
+      </div>
+
+      <div id="view-sla" class="view hidden">
+        <h2 data-i18n="navSla">SLA &amp; Tempo Real</h2>
+        <ul id="sse-feed" class="list" aria-live="polite"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
