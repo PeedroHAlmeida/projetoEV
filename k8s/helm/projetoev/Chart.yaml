@@ -1,0 +1,6 @@
+apiVersion: v2
+name: projetoev-csms
+description: Helm chart for Projeto EV Commercial CSMS (HA + Sticky OCPP WebSocket Affinity)
+type: application
+version: 1.0.0
+appVersion: "1.0.0-escala"
