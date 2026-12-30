@@ -1,4 +1,39 @@
+# Build / Maven
 /target
+*.war
+*.jar
+!/.mvn/wrapper/maven-wrapper.jar
+
+# Variáveis de ambiente e segredos (NUNCA versionar .env real)
+.env
+.env.local
+.env.*.local
+!.env.example
+secrets/
+
+# Certificados e keystores
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.csr
+
+# Logs e backups temporários
+logs/
+*.log
+*.bak
+
+# IDEs e editores
 /.idea
 *.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Sistema operacional
 .DS_Store
+Thumbs.db
+desktop.ini
