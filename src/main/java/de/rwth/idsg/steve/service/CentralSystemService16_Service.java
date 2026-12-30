@@ -98,6 +98,7 @@ public class CentralSystemService16_Service {
     private final ChargePointService chargePointService;
     private final EventRepository eventRepository;
     private final CertificateSigningService certificateSigningService;
+    private final TransactionAuthorizationService transactionAuthorizationService;
     private final TaskScheduler taskScheduler;
     private final CentralSystemService16_ServiceValidator serviceValidator;
     private final ReservationRepository reservationRepository;
@@ -247,9 +248,17 @@ public class CentralSystemService16_Service {
                                        .eventTimestamp(DateTime.now())
                                        .build();
 
-        serviceValidator.validateStart(parameters);
+        var startValidation = serviceValidator.validateStart(parameters);
 
         int transactionId = ocppServerRepository.insertTransaction(params);
+
+        // B-03: persist authorization outcome and optionally schedule RemoteStop without affecting OCPP response
+        transactionAuthorizationService.recordAndHandle(
+            transactionId,
+            chargeBoxIdentity,
+            info,
+            startValidation.hasHardErrors()
+        );
 
         applicationEventPublisher.publishEvent(new OcppTransactionStarted(transactionId, params));
 
