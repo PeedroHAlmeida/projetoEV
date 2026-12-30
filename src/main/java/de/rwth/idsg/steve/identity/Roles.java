@@ -31,6 +31,7 @@ public final class Roles {
     public static final String SUPORTE = "SUPORTE";
     public static final String INTEGRACAO = "INTEGRACAO";
     public static final String MOTORISTA = "MOTORISTA";
+    public static final String GESTOR_FROTA = "GESTOR_FROTA";
 
     public static final Set<String> OPERATOR_ROLES = Set.of(
         ADMIN,
