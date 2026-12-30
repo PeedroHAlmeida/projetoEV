@@ -21,7 +21,6 @@ package de.rwth.idsg.steve.ocpp;
 import de.rwth.idsg.steve.identity.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.joda.time.DateTime;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -30,6 +29,8 @@ import org.jooq.impl.DSL;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,7 +51,7 @@ public class CommandHistoryService {
     private static final Field<String> SANITIZED_PARAMS = DSL.field(DSL.name("sanitized_params_json"), String.class);
     private static final Field<String> STATUS = DSL.field(DSL.name("status"), String.class);
     private static final Field<String> RESPONSE_SUMMARY = DSL.field(DSL.name("response_summary"), String.class);
-    private static final Field<DateTime> COMPLETED_AT = DSL.field(DSL.name("completed_at"), DateTime.class);
+    private static final Field<Timestamp> COMPLETED_AT = DSL.field(DSL.name("completed_at"), Timestamp.class);
 
     private final DSLContext ctx;
     private final ObjectMapper objectMapper;
@@ -78,7 +79,7 @@ public class CommandHistoryService {
             ctx.update(TABLE)
                 .set(STATUS, status)
                 .set(RESPONSE_SUMMARY, safeSummary)
-                .set(COMPLETED_AT, DateTime.now())
+                .set(COMPLETED_AT, Timestamp.from(Instant.now()))
                 .where(TASK_UUID.eq(taskUuid.toString()))
                 .execute();
         } catch (RuntimeException e) {
