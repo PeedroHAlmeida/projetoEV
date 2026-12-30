@@ -22,7 +22,8 @@ WORKDIR /build
 # Copia wrapper e pom primeiro para aproveitar cache de dependências
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
-RUN chmod +x mvnw \
+RUN sed -i 's/\r$//' mvnw \
+    && chmod +x mvnw \
     && ./mvnw -B -Pdocker,mysql dependency:go-offline || true
 
 # Copia o código-fonte e recursos
