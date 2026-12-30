@@ -67,6 +67,13 @@ jobs:
           -Dtest='Ocpp16BenchScriptIT,Ocpp16JsonCsmsCertificationIT'
           test
 
+      - name: OCPP Commercial E2E Suite (B-11)
+        run: >
+          ./mvnw -B -V -Dmaven.javadoc.skip=true
+          -Ptest,${{ matrix.database.databaseName }}
+          -Dtest='OcppCommercialE2eTest'
+          test
+
       - name: Static Analysis (PMD & SpotBugs — advisory)
         continue-on-error: true
         run: ./mvnw -B -Ptest,${{ matrix.database.databaseName }} -DskipTests pmd:check spotbugs:check

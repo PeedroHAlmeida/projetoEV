@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#10b981" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+  <title>Projeto EV — App do Motorista</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="bolt" aria-hidden="true">⚡</span>
+      <h1>Projeto EV</h1>
+    </div>
+    <button id="btn-logout" class="btn secondary hidden" type="button">Sair</button>
+  </header>
+
+  <main class="container">
+    <div id="status-banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+    <section id="auth-section" class="card" aria-labelledby="auth-heading">
+      <h2 id="auth-heading">Acesse sua conta</h2>
+      <form id="login-form">
+        <label for="login-email">E-mail</label>
+        <input id="login-email" name="email" type="email" autocomplete="email" required placeholder="voce@exemplo.com" />
+        <label for="login-password">Senha</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required minlength="12" />
+        <button class="btn primary" type="submit">Entrar</button>
+      </form>
+      <hr />
+      <h3>Novo por aqui?</h3>
+      <form id="register-form">
+        <label for="reg-email">E-mail</label>
+        <input id="reg-email" name="email" type="email" required placeholder="motorista@exemplo.com" />
+        <label for="reg-password">Crie uma senha forte (mín. 12 caracteres, maiúscula, minúscula e número)</label>
+        <input id="reg-password" name="password" type="password" required minlength="12" />
+        <button class="btn secondary" type="submit">Criar conta</button>
+      </form>
+    </section>
+
+    <section id="app-section" class="hidden">
+      <nav class="tabs" aria-label="Menu do aplicativo">
+        <button class="tab active" data-tab="charge" type="button">Recarregar</button>
+        <button class="tab" data-tab="wallet" type="button">Carteira &amp; Pix</button>
+        <button class="tab" data-tab="receipts" type="button">Recibos &amp; LGPD</button>
+      </nav>
+
+      <section id="tab-charge" class="card tab-panel">
+        <h2>Iniciar recarga por QR Code</h2>
+        <form id="start-charge-form">
+          <label for="chargebox-id">Código da Estação (QR Code)</label>
+          <input id="chargebox-id" name="chargeBoxId" type="text" required placeholder="Ex.: EV-SP-001" />
+          <label for="connector-id">Conector</label>
+          <input id="connector-id" name="connectorId" type="number" min="1" value="1" required />
+          <button class="btn primary" type="submit">Iniciar recarga</button>
+        </form>
+        <div id="live-session" class="panel-box hidden">
+          <h3>Sessão em andamento</h3>
+          <p id="live-session-details"></p>
+          <button id="btn-stop-charge" class="btn danger" type="button">Parar recarga</button>
+        </div>
+      </section>
+
+      <section id="tab-wallet" class="card tab-panel hidden">
+        <h2>Minha Carteira</h2>
+        <p class="balance">Saldo disponível: <strong id="wallet-balance">R$ 0,00</strong></p>
+        <form id="topup-form">
+          <label for="topup-amount">Adicionar créditos via Pix (R$)</label>
+          <input id="topup-amount" name="amount" type="number" step="0.01" min="5" value="30.00" required />
+          <button class="btn primary" type="submit">Gerar QR Code Pix</button>
+        </form>
+        <div id="pix-box" class="panel-box hidden">
+          <h3>Pix Copia e Cola</h3>
+          <code id="pix-code" class="pix-code"></code>
+        </div>
+        <h3>Últimas movimentações</h3>
+        <ul id="wallet-entries" class="list"></ul>
+      </section>
+
+      <section id="tab-receipts" class="card tab-panel hidden">
+        <h2>Recibos e Privacidade (LGPD)</h2>
+        <form id="receipt-form">
+          <label for="receipt-tx">Número da transação para baixar PDF</label>
+          <input id="receipt-tx" type="number" min="1" required placeholder="Ex.: 501" />
+          <button class="btn primary" type="submit">Baixar Recibo PDF</button>
+        </form>
+        <hr />
+        <div class="lgpd-actions">
+          <button id="btn-export-data" class="btn secondary" type="button">Exportar meus dados (LGPD)</button>
+          <button id="btn-delete-account" class="btn danger" type="button">Solicitar anonimização da conta</button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
