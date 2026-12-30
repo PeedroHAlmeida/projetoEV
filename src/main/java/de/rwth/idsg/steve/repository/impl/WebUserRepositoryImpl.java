@@ -26,6 +26,8 @@ import org.jooq.DSLContext;
 import org.jooq.JSON;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 import static jooq.steve.db.Tables.WEB_USER;
 import static org.jooq.impl.DSL.condition;
 import static org.jooq.impl.DSL.count;
@@ -103,6 +105,22 @@ public class WebUserRepositoryImpl implements WebUserRepository {
     }
 
     @Override
+    public void updateAuthorities(String username, JSON authorities) {
+        ctx.update(WEB_USER)
+            .set(WEB_USER.AUTHORITIES, authorities)
+            .where(WEB_USER.USERNAME.eq(username))
+            .execute();
+    }
+
+    @Override
+    public void updateApiPassword(String username, String encodedApiPassword) {
+        ctx.update(WEB_USER)
+            .set(WEB_USER.API_PASSWORD, encodedApiPassword)
+            .where(WEB_USER.USERNAME.eq(username))
+            .execute();
+    }
+
+    @Override
     public boolean userExists(String username) {
         return ctx.selectOne()
             .from(WEB_USER)
@@ -116,5 +134,12 @@ public class WebUserRepositoryImpl implements WebUserRepository {
         return ctx.selectFrom(WEB_USER)
             .where(WEB_USER.USERNAME.eq(username))
             .fetchOne();
+    }
+
+    @Override
+    public List<WebUserRecord> findAll() {
+        return ctx.selectFrom(WEB_USER)
+            .orderBy(WEB_USER.WEB_USER_PK.asc())
+            .fetch();
     }
 }

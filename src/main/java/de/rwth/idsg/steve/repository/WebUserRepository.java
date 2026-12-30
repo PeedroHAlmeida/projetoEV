@@ -19,6 +19,9 @@
 package de.rwth.idsg.steve.repository;
 
 import jooq.steve.db.tables.records.WebUserRecord;
+import org.jooq.JSON;
+
+import java.util.List;
 
 public interface WebUserRepository  {
 
@@ -36,7 +39,13 @@ public interface WebUserRepository  {
 
     void changePassword(String username, String newPassword);
 
+    void updateAuthorities(String username, JSON authorities);
+
+    void updateApiPassword(String username, String encodedApiPassword);
+
     boolean userExists(String username);
 
     WebUserRecord loadUserByUsername(String username);
+
+    List<WebUserRecord> findAll();
 }

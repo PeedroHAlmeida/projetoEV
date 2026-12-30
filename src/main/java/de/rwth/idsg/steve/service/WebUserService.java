@@ -29,6 +29,7 @@ import org.jooq.JSON;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.AuthorityUtils;
@@ -112,11 +113,13 @@ public class WebUserService implements UserDetailsManager {
         validateUserDetails(user);
         var record = toWebUserRecord(user);
         webUserRepository.updateUser(record);
+        invalidateApiCache(user.getUsername());
     }
 
     @Override
     public void deleteUser(String username) {
         webUserRepository.deleteUser(username);
+        invalidateApiCache(username);
     }
 
     /**
@@ -132,11 +135,19 @@ public class WebUserService implements UserDetailsManager {
                 "Can't change password as no Authentication object found in context for current user."
             );
         }
+        Assert.hasText(newPassword, "New password may not be empty or null");
 
         String username = currentUser.getName();
-        webUserRepository.changePassword(username, newPassword);
+        WebUserRecord existing = webUserRepository.loadUserByUsername(username);
+        if (existing == null || !passwordEncoder.matches(oldPassword, existing.getPassword())) {
+            throw new BadCredentialsException("Current password is invalid.");
+        }
 
-        Authentication authentication = createNewAuthentication(currentUser, newPassword);
+        // C-01: always store BCrypt hash instead of plaintext.
+        String encodedPassword = passwordEncoder.encode(newPassword);
+        webUserRepository.changePassword(username, encodedPassword);
+
+        Authentication authentication = createNewAuthentication(currentUser, encodedPassword);
         SecurityContext context = this.securityContextHolderStrategy.createEmptyContext();
         context.setAuthentication(authentication);
         this.securityContextHolderStrategy.setContext(context);
@@ -179,10 +190,18 @@ public class WebUserService implements UserDetailsManager {
 
     public void deleteUser(int webUserPk) {
         webUserRepository.deleteUser(webUserPk);
+        userCache.invalidateAll();
     }
 
     public void changeStatusOfUser(String username, boolean enabled) {
         webUserRepository.changeStatusOfUser(username, enabled);
+        invalidateApiCache(username);
+    }
+
+    public void invalidateApiCache(String username) {
+        if (StringUtils.isNotBlank(username)) {
+            userCache.invalidate(username);
+        }
     }
 
     public boolean hasUserWithAuthority(String authority) {
