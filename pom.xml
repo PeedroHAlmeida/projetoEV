@@ -44,6 +44,14 @@
 
         <cxf.version>4.2.3</cxf.version>
         <plugin.license-maven.version>5.1.2</plugin.license-maven.version>
+
+        <!-- D-02: Build-time Flyway/jOOQ overrides (defaults preserve local dev/test builds) -->
+        <flyway.skip>false</flyway.skip>
+        <jooq.codegen.skip>false</jooq.codegen.skip>
+        <buildDbUrl>${jdbcUrl}</buildDbUrl>
+        <buildDbUser>${db.user}</buildDbUser>
+        <buildDbPassword>${db.password}</buildDbPassword>
+        <buildDbSchema>${db.schema}</buildDbSchema>
     </properties>
 
     <profiles>
@@ -297,16 +305,17 @@
                          fix this. This fallback mechanism will be removed in Flyway 6.0.0. -->
                     <table>schema_version</table>
 
+                    <skip>${flyway.skip}</skip>
                     <cleanDisabled>true</cleanDisabled>
                     <!--  By default, the driver is autodetected based on the url.
                           See org.flywaydb.maven.AbstractFlywayMojo#driver at
                           https://github.com/flyway/flyway/blob/main/flyway-plugins/flyway-maven-plugin/src/main/java/org/flywaydb/maven/AbstractFlywayMojo.java#L83 -->
                     <!-- <driver>...</driver> -->
-                    <url>${jdbcUrl}</url>
-                    <user>${db.user}</user>
-                    <password>${db.password}</password>
+                    <url>${buildDbUrl}</url>
+                    <user>${buildDbUser}</user>
+                    <password>${buildDbPassword}</password>
                     <schemas>
-                        <schema>${db.schema}</schema>
+                        <schema>${buildDbSchema}</schema>
                     </schemas>
                     <locations>
                         <location>filesystem:src/main/resources/db/migration</location>
@@ -365,14 +374,15 @@
                 <!-- http://www.jooq.org/doc/3.5/manual/code-generation/codegen-configuration/
                      http://www.jooq.org/doc/3.5/manual/code-generation/codegen-advanced/ -->
                 <configuration>
+                    <skip>${jooq.codegen.skip}</skip>
                     <jdbc>
                         <!-- If not set, generator infers from url.
                              See org.jooq.codegen.GenerationTool#driverClass(org.jooq.meta.jaxb.Jdbc) at
                              https://github.com/jOOQ/jOOQ/blob/main/jOOQ-codegen/src/main/java/org/jooq/codegen/GenerationTool.java#L1294 -->
                         <!-- <driver>...</driver> -->
-                        <url>${jdbcUrl}</url>
-                        <user>${db.user}</user>
-                        <password>${db.password}</password>
+                        <url>${buildDbUrl}</url>
+                        <user>${buildDbUser}</user>
+                        <password>${buildDbPassword}</password>
                     </jdbc>
 
                     <generator>
@@ -382,7 +392,7 @@
                             <!-- <name>...</name> -->
                             <includes>.*</includes>
                             <excludes/>
-                            <inputSchema>${db.schema}</inputSchema>
+                            <inputSchema>${buildDbSchema}</inputSchema>
                             <unsignedTypes>false</unsignedTypes>
 
                             <forcedTypes>

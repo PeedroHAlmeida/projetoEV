@@ -32,6 +32,7 @@ import org.jooq.impl.DSL;
 import org.jooq.impl.DataSourceConnectionProvider;
 import org.jooq.impl.DefaultConfiguration;
 import org.jooq.tools.jdbc.JDBCUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
@@ -193,8 +194,11 @@ public class BeanConfiguration implements WebMvcConfigurer {
      * steps and return a "no new version" report immediately.
      */
     @Bean
-    public ReleaseCheckService releaseCheckService(SteveProperties steveProperties) {
-        if (InternetChecker.isInternetAvailable()) {
+    public ReleaseCheckService releaseCheckService(
+            SteveProperties steveProperties,
+            @Value("${steve.release-check.enabled:false}") boolean releaseCheckEnabled) {
+        // D-01: external GitHub release check is disabled by default in production.
+        if (releaseCheckEnabled && InternetChecker.isInternetAvailable()) {
             return new GithubReleaseCheckService(steveProperties);
         } else {
             return new DummyReleaseCheckService();

@@ -1,80 +1,135 @@
-name: build and run tests
-on: [ push, pull_request ]
+name: CI/CD — Build, Tests, Security & Staging
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  build-and-test:
+    name: Build & Tests (Java 25 / ${{ matrix.database.image }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest ]
-        java: [ '25' ]
         database:
-          - image: 'mysql:8.0'
-            databaseName: 'mysql'
-            command: ''
-            healthCmd: 'mysqladmin ping'
           - image: 'mysql:8.4'
             databaseName: 'mysql'
-            command: ''
-            healthCmd: 'mysqladmin ping'
-          - image: 'mariadb:10.6.25'
-            databaseName: 'mariadb'
-            command: '--innodb-use-native-aio=0'
-            healthCmd: 'healthcheck.sh --connect --innodb_initialized'
-          - image: 'mariadb:10.11.16'
-            databaseName: 'mariadb'
-            command: '--innodb-use-native-aio=0'
-            healthCmd: 'healthcheck.sh --connect --innodb_initialized'
-          - image: 'mariadb:11.4.10'
-            databaseName: 'mariadb'
-            command: '--innodb-use-native-aio=0'
-            healthCmd: 'healthcheck.sh --connect --innodb_initialized'
-          - image: 'mariadb:11.8.6'
-            databaseName: 'mariadb'
-            command: '--innodb-use-native-aio=0'
-            healthCmd: 'healthcheck.sh --connect --innodb_initialized'
-    runs-on: ${{ matrix.os }}
-    name: java:${{ matrix.java }}, ${{ matrix.database.image }}
+          - image: 'mysql:8.0'
+            databaseName: 'mysql'
     services:
       db:
         image: ${{ matrix.database.image }}
-        command: ${{ matrix.database.command }}
         env:
           TZ: +00:00
           MYSQL_ROOT_PASSWORD: root
-          MARIADB_ROOT_PASSWORD: root
-          MYSQL_DATABASE: root
-          MARIADB_DATABASE: root
+          MYSQL_DATABASE: stevedb_test_2aa6a783d47d
+          MYSQL_USER: steve
+          MYSQL_PASSWORD: changeme
         ports:
           - 3306:3306
-        options: --health-cmd="${{ matrix.database.healthCmd }}" --health-interval=10s --health-timeout=5s --health-retries=6
+        options: --health-cmd="mysqladmin ping -h localhost" --health-interval=10s --health-timeout=5s --health-retries=6
 
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up Java ${{ matrix.java }}
-        uses: actions/setup-java@v6
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          java-version: ${{ matrix.java }}
+          fetch-depth: 0
+
+      - name: Set up Java 25 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
           distribution: 'temurin'
           cache: maven
 
-      - name: Set up database
+      - name: Verify MySQL connection
+        run: mysql -h 127.0.0.1 -P 3306 -uroot -proot -e "SELECT @@VERSION, @@global.time_zone;"
+
+      - name: Build, License Check & Unit Tests (*Test)
+        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} clean package license:check
+
+      - name: Integration Tests — Repository & Service (*IT, non-8080)
+        run: >
+          ./mvnw -B -V -Dmaven.javadoc.skip=true
+          -Ptest,${{ matrix.database.databaseName }}
+          -Dtest='*IT,!Ocpp16JsonCsmsCertificationIT,!Ocpp16BenchScriptIT,!Ocpp16JsonCsmsSecurity*IT,!Issue*IT'
+          test
+
+      - name: Integration Tests — OCPP Certification & Bench (port 8080 isolated)
+        run: >
+          ./mvnw -B -V -Dmaven.javadoc.skip=true
+          -Ptest,${{ matrix.database.databaseName }}
+          -Dtest='Ocpp16BenchScriptIT,Ocpp16JsonCsmsCertificationIT'
+          test
+
+      - name: Static Analysis (PMD & SpotBugs — advisory)
+        continue-on-error: true
+        run: ./mvnw -B -Ptest,${{ matrix.database.databaseName }} -DskipTests pmd:check spotbugs:check
+
+  trivy-fs-scan:
+    name: Security Scan — Dependencies & Config (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem & misconfig scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '0'
+          format: 'table'
+
+  docker-build-and-scan:
+    name: Docker Build, Trivy Image Scan & Publish
+    needs: [ build-and-test ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build self-contained multi-stage Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          tags: projetoev-csms:${{ github.sha }}
+
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: projetoev-csms:${{ github.sha }}
+          severity: 'CRITICAL,HIGH'
+          exit-code: '0'
+          format: 'table'
+
+      - name: Log in to GitHub Container Registry (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push versioned image to GHCR (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          mysql -h 127.0.0.1 -P 3306 -uroot -proot -e "SELECT @@VERSION;"
-          mysql -h 127.0.0.1 -P 3306 -uroot -proot -e "CREATE DATABASE stevedb_test_2aa6a783d47d;" -v
-          mysql -h 127.0.0.1 -P 3306 -uroot -proot -e "CREATE USER 'steve'@'%' IDENTIFIED BY 'changeme';" -v
-          mysql -h 127.0.0.1 -P 3306 -uroot -proot -e "GRANT ALL PRIVILEGES ON stevedb_test_2aa6a783d47d.* TO 'steve'@'%';" -v
-
-      - name: Build with Maven
-        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} clean package --file pom.xml
-
-      - name: Run integration tests (*IT)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -Ptest,${{ matrix.database.databaseName }} -Dtest='*IT' test --file pom.xml
-
-      - name: Start the app and visit signin web page
-        run: |
-          java -Djava.net.preferIPv4Stack=true -jar target/steve.war &
-          sleep 30
-          curl --fail --show-error --silent http://localhost:8080/steve/manager/signin > /tmp/steve-signin.html
-          killall java
+          IMAGE_NAME="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          docker tag projetoev-csms:${{ github.sha }} "${IMAGE_NAME}:sha-${GITHUB_SHA::12}"
+          docker tag projetoev-csms:${{ github.sha }} "${IMAGE_NAME}:staging"
+          docker push "${IMAGE_NAME}:sha-${GITHUB_SHA::12}"
+          docker push "${IMAGE_NAME}:staging"

@@ -1,21 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <property name="LOG_DIR" value="${user.home}/logs" />
-    <property name="LOG_PATTERN" value="[%-5level] %d %c \(%thread\) - %msg%n" />
+    <property name="LOG_DIR" value="${LOG_DIR:-${user.home}/logs}" />
 
+    <!-- D-03: Structured JSON logging (ECS) for production environments -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>${LOG_DIR}/steve.log</file>
 
-        <!-- daily rollover -->
-        <!-- keep 30 days' worth of history capped at 3GB total size -->
+        <!-- daily rollover: keep 30 days' worth of history capped at 3GB total size -->
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
             <fileNamePattern>${LOG_DIR}/steve-%d{yyyy-MM-dd}.log.gz</fileNamePattern>
             <maxHistory>30</maxHistory>
             <totalSizeCap>3GB</totalSizeCap>
         </rollingPolicy>
 
-        <encoder>
-            <pattern>${LOG_PATTERN}</pattern>
+        <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+            <format>ecs</format>
         </encoder>
     </appender>
 
