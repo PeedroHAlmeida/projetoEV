@@ -18,10 +18,13 @@
  */
 package de.rwth.idsg.steve.config;
 
+import de.rwth.idsg.steve.identity.DriverBearerAuthFilter;
+import de.rwth.idsg.steve.identity.DriverJwtService;
 import de.rwth.idsg.steve.identity.Roles;
 import de.rwth.idsg.steve.web.api.ApiControllerAdvice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -38,6 +41,7 @@ import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import tools.jackson.databind.ObjectMapper;
 
@@ -74,10 +78,14 @@ public class SecurityConfiguration {
                     .requestMatchers(
                         "/", // we have RootRedirectController to redirect "/" to "/manager"
                         "/static/**",
+                        "/actuator/health/**",
                         SteveProperties.CXF_MAPPING + "/**",
                         WebSocketConfiguration.PATH_INFIX + "**",
                         "/WEB-INF/views/**" // https://github.com/spring-projects/spring-security/issues/13285#issuecomment-1579097065
                     ).permitAll()
+                    // B-10: Prometheus scrape endpoint restricted to ADMIN
+                    .requestMatchers("/actuator/prometheus")
+                        .hasAuthority(Roles.ADMIN)
                     // C-01: RBAC rules for /manager/**
                     .requestMatchers(prefix + "/settings/**", prefix + "/about/**")
                         .hasAuthority(Roles.ADMIN)
@@ -101,6 +109,32 @@ public class SecurityConfiguration {
             .sessionManagement(req -> req.invalidSessionUrl(prefix + "/signin"))
             .formLogin(req -> req.loginPage(prefix + "/signin").permitAll())
             .logout(req -> req.logoutUrl(prefix + "/signout"))
+            .build();
+    }
+
+    @Bean
+    @Order(0)
+    public SecurityFilterChain driverAuthFilterChain(
+            HttpSecurity http,
+            ObjectProvider<DriverJwtService> driverJwtServiceProvider,
+            ObjectMapper jacksonObjectMapper) throws Exception {
+
+        final String apiBase = SteveProperties.API_MAPPING;
+        DriverJwtService jwtService = driverJwtServiceProvider.getIfAvailable(DriverJwtService::new);
+
+        return http.securityMatcher(apiBase + "/v1/auth/**", apiBase + "/v1/me/**")
+            .csrf(k -> k.disable())
+            .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .addFilterBefore(new DriverBearerAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+            .exceptionHandling(ex -> ex
+                .accessDeniedHandler(apiAccessDeniedHandler(jacksonObjectMapper))
+            )
+            // C-02: Public driver auth endpoints + isolated MOTORISTA-only /api/v1/me/**
+            .authorizeHttpRequests(req -> req
+                .requestMatchers(apiBase + "/v1/auth/**").permitAll()
+                .requestMatchers(apiBase + "/v1/me/**").hasAuthority(Roles.MOTORISTA)
+                .anyRequest().denyAll()
+            )
             .build();
     }
 

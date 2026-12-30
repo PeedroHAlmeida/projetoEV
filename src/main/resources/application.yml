@@ -100,3 +100,21 @@ steve:
             ca-key-pem: ${OCPP_ECDSA_CA_KEY_PEM:}
             ca-key-password: ${OCPP_ECDSA_CA_KEY_PASSWORD:}
             ca-chain-pem: ${OCPP_ECDSA_CA_CHAIN_PEM:}
+
+  identity:
+    jwt:
+      secret: ${DRIVER_JWT_SECRET:dev-only-insecure-driver-jwt-secret-change-in-production-32bytes!}
+      issuer: ${DRIVER_JWT_ISSUER:projetoev-csms}
+      access-token-ttl-seconds: ${DRIVER_JWT_ACCESS_TTL_SECONDS:900}
+      refresh-token-ttl-seconds: ${DRIVER_JWT_REFRESH_TTL_SECONDS:2592000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
