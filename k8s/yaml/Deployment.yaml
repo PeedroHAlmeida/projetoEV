@@ -19,22 +19,54 @@ spec:
         imagePullPolicy: Always
         env:
         - name: DB_HOST
-          value: ""
+          valueFrom:
+            configMapKeyRef:
+              name: steve-config
+              key: DB_HOST
         - name: DB_PORT
-          value: ""
-        - name: DB_USERNAME
-          value: ""
-        - name: DB_PASSWORD
-          value: ""
+          valueFrom:
+            configMapKeyRef:
+              name: steve-config
+              key: DB_PORT
         - name: DB_DATABASE
-          value: ""
+          valueFrom:
+            configMapKeyRef:
+              name: steve-config
+              key: DB_DATABASE
+        - name: DB_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: steve-secrets
+              key: DB_USERNAME
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: steve-secrets
+              key: DB_PASSWORD
         - name: SERVER_HOST
           value: "0.0.0.0"
+        - name: RELEASE_CHECK_ENABLED
+          value: "false"
         - name: ADMIN_USERNAME
-          value: ""
+          valueFrom:
+            secretKeyRef:
+              name: steve-secrets
+              key: ADMIN_USERNAME
         - name: ADMIN_PASSWORD
-          value: ""
+          valueFrom:
+            secretKeyRef:
+              name: steve-secrets
+              key: ADMIN_PASSWORD
         - name: WEBAPI_KEY
           value: "STEVE-API-KEY"
         - name: WEBAPI_VALUE
-          value: ""
+          valueFrom:
+            secretKeyRef:
+              name: steve-secrets
+              key: WEBAPI_VALUE
+        - name: KEYSTORE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: steve-secrets
+              key: KEYSTORE_PASSWORD
+              optional: true

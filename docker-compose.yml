@@ -1,3 +1,5 @@
+# Projeto EV — Docker Compose (MySQL 8.4 + variáveis externalizadas em .env)
+# Copie .env.example para .env e preencha os valores antes de executar.
 
 volumes:
   db-data:
@@ -6,29 +8,36 @@ volumes:
 services:
 
   db:
-    image: mariadb:10.11.16
+    image: mysql:8.4
     restart: unless-stopped
+    command: --default-time-zone=+00:00
     ports:
-      - 3307:3306
+      - "${DB_HOST_PORT:-3307}:3306"
     environment:
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
       TZ: +00:00
-      MYSQL_DATABASE: stevedb
-      MYSQL_USER: steve
-      MYSQL_PASSWORD: changeme    
+      MYSQL_DATABASE: ${DB_SCHEMA:-projetoev}
+      MYSQL_USER: ${DB_USER:?Defina DB_USER no arquivo .env}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
     volumes:
       - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   app:
     restart: unless-stopped
     build: .
-    links:
-      - "db:mariadb"
-    volumes:
-      - .:/code
+    env_file:
+      - .env
+    environment:
+      DB_IP: db
+      DB_PORT: 3306
     ports:
-      - "8180:8180"
-      - "8443:8443"
+      - "${APP_HTTP_PORT:-8180}:8180"
+      - "${APP_HTTPS_PORT:-8443}:8443"
     depends_on:
-      - db
-    
+      db:
+        condition: service_healthy
