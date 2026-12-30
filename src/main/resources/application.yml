@@ -108,6 +108,13 @@ steve:
       access-token-ttl-seconds: ${DRIVER_JWT_ACCESS_TTL_SECONDS:900}
       refresh-token-ttl-seconds: ${DRIVER_JWT_REFRESH_TTL_SECONDS:2592000}
 
+  billing:
+    credit-check-enabled: ${BILLING_CREDIT_CHECK_ENABLED:false}
+    minimum-start-balance-brl: ${BILLING_MIN_START_BALANCE_BRL:5.00}
+
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-payment-webhook-secret-change-in-production!}
+
 management:
   endpoints:
     web:

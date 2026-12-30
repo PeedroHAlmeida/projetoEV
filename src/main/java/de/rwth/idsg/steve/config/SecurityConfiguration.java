@@ -122,16 +122,16 @@ public class SecurityConfiguration {
         final String apiBase = SteveProperties.API_MAPPING;
         DriverJwtService jwtService = driverJwtServiceProvider.getIfAvailable(DriverJwtService::new);
 
-        return http.securityMatcher(apiBase + "/v1/auth/**", apiBase + "/v1/me/**")
+        return http.securityMatcher(apiBase + "/v1/auth/**", apiBase + "/v1/me/**", apiBase + "/v1/payments/webhooks/**")
             .csrf(k -> k.disable())
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilterBefore(new DriverBearerAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
             .exceptionHandling(ex -> ex
                 .accessDeniedHandler(apiAccessDeniedHandler(jacksonObjectMapper))
             )
-            // C-02: Public driver auth endpoints + isolated MOTORISTA-only /api/v1/me/**
+            // C-02 / C-07: Public driver auth & HMAC-verified payment webhooks + isolated MOTORISTA-only /api/v1/me/**
             .authorizeHttpRequests(req -> req
-                .requestMatchers(apiBase + "/v1/auth/**").permitAll()
+                .requestMatchers(apiBase + "/v1/auth/**", apiBase + "/v1/payments/webhooks/**").permitAll()
                 .requestMatchers(apiBase + "/v1/me/**").hasAuthority(Roles.MOTORISTA)
                 .anyRequest().denyAll()
             )
