@@ -124,10 +124,13 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET,
                     apiBase + "/v1/statistics/**",
                     apiBase + "/v1/transactions/**",
-                    apiBase + "/v1/ocppTags/**"
+                    apiBase + "/v1/ocppTags/**",
+                    apiBase + "/v1/locations/**"
                 ).hasAnyAuthority(
                     Roles.ADMIN, Roles.OPERADOR, Roles.FINANCEIRO, Roles.SUPORTE, Roles.INTEGRACAO
                 )
+                .requestMatchers(apiBase + "/v1/locations/**")
+                    .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR)
                 .requestMatchers(apiBase + "/v1/transactions/**", apiBase + "/v1/ocppTags/**")
                     .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.INTEGRACAO)
                 .anyRequest()
