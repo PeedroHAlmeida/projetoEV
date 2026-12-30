@@ -23,10 +23,12 @@ import de.rwth.idsg.steve.repository.TransactionEnergyRepository.Snapshot;
 import de.rwth.idsg.steve.repository.dto.EnergyReviewReason;
 import de.rwth.idsg.steve.repository.dto.EnergySource;
 import de.rwth.idsg.steve.repository.dto.TransactionEnergy;
+import jooq.steve.db.enums.TransactionStopEventActor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Optional;
@@ -58,14 +60,18 @@ public class TransactionEnergyService {
     }
 
     /**
-     * A StopTransaction was not accepted. An open transaction is flagged for review, the result of a stopped one is
-     * not altered.
+     * A StopTransaction was not accepted. Open and manually stopped transactions are flagged for review, because the
+     * station disagrees with what we know. The result of a transaction stopped by the station is not altered: this is
+     * usually a repeated message.
      */
     public void onRejectedStop(int transactionPk) {
         update(transactionPk, snapshot -> {
             if (!isStopped(snapshot)) {
                 return Optional.of(new TransactionEnergy(transactionPk, null, EnergySource.NONE,
                     Set.of(EnergyReviewReason.REJECTED_STOP), 0));
+            }
+            if (isStoppedManually(snapshot)) {
+                return calculate(snapshot, EnergyReviewReason.REJECTED_STOP);
             }
             return snapshot.current() == null ? calculate(snapshot) : Optional.empty();
         });
@@ -79,7 +85,7 @@ public class TransactionEnergyService {
         }
     }
 
-    private Optional<TransactionEnergy> calculate(Snapshot snapshot) {
+    private Optional<TransactionEnergy> calculate(Snapshot snapshot, EnergyReviewReason... additionalReasons) {
         if (!isStopped(snapshot)) {
             return Optional.empty();
         }
@@ -90,19 +96,35 @@ public class TransactionEnergyService {
 
         var reasons = EnumSet.noneOf(EnergyReviewReason.class);
         reasons.addAll(result.reviewReasons());
+        reasons.addAll(Arrays.asList(additionalReasons));
+
+        // a stop accepted later from the station settles a rejected one, a manual stop does not
+        if (current != null && isStoppedManually(snapshot)
+                && current.reviewReasons().contains(EnergyReviewReason.REJECTED_STOP)) {
+            reasons.add(EnergyReviewReason.REJECTED_STOP);
+        }
 
         int revision = 1;
         if (current != null && current.revision() > 0) {
             // a review flag of a finalized transaction is only removed by a person, never by new data
             reasons.addAll(current.reviewReasons());
 
-            boolean unchanged = Objects.equals(current.energyWh(), result.energyWh())
+            boolean sameEnergy = Objects.equals(current.energyWh(), result.energyWh());
+            if (!sameEnergy && isStoppedManually(snapshot)) {
+                reasons.add(EnergyReviewReason.LATE_DATA_CHANGED);
+            }
+
+            boolean unchanged = sameEnergy
                 && current.needsReview() == !reasons.isEmpty();
             revision = unchanged ? current.revision() : current.revision() + 1;
         }
 
         return Optional.of(new TransactionEnergy(tx.getTransactionPk(), result.energyWh(), result.source(),
             reasons, revision));
+    }
+
+    private static boolean isStoppedManually(Snapshot snapshot) {
+        return isStopped(snapshot) && snapshot.transaction().getStopEventActor() == TransactionStopEventActor.manual;
     }
 
     private static boolean isStopped(Snapshot snapshot) {

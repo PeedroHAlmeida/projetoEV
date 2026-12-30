@@ -298,7 +298,8 @@ public class CentralSystemService16_Service {
 
         if (results.hasHardErrors()) {
             ocppServerRepository.updateTransactionAsFailed(params, results.getHardErrors());
-            // TODO: we need to handle meter values of invalid stops differently. will come later.
+            // the readings are raw data we must keep, even if the stop itself is invalid. because they can influence the
+            // energy of a transaction without a valid stop from the station, it is flagged for review (docs/b/energia.md)
             ocppServerRepository.insertMeterValues(chargeBoxIdentity, parameters.getTransactionData(), transaction);
             if (transaction != null) {
                 transactionEnergyService.onRejectedStop(transactionId);
