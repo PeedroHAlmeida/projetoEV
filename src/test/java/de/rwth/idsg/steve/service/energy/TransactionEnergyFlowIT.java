@@ -231,6 +231,7 @@ public class TransactionEnergyFlowIT {
         });
         var brokenService = new CentralSystemService16_Service(ocppServerRepository, settingsRepository,
             ocppTagService, eventPublisher, chargePointService, eventRepository, certificateSigningService,
+            Mockito.mock(de.rwth.idsg.steve.service.TransactionAuthorizationService.class),
             taskScheduler, validator, reservationRepository,
             new TransactionEnergyService(broken, new TransactionEnergyProperties(500_000, 400_000)));
 
