@@ -19,16 +19,23 @@
 package de.rwth.idsg.steve.config;
 
 import de.rwth.idsg.steve.web.api.dto.PageResponse;
+import de.rwth.idsg.steve.web.controller.LogController;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSource;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.ui.ConcurrentModel;
+import org.springframework.ui.Model;
 
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Unit tests for D-07 p.1 i18n (pt-BR default) and D-06 PageResponse pagination bounds.
+ * Unit tests for D-07 p.1 i18n (pt-BR default), message bundle parity, LogController, and D-06 PageResponse bounds.
  */
 public class I18nAndPaginationTest {
 
@@ -41,6 +48,53 @@ public class I18nAndPaginationTest {
             .isEqualToIgnoringCase("Estações de Recarga");
         assertThat(source.getMessage("nav.chargepoints", null, Locale.ENGLISH))
             .isEqualToIgnoringCase("Charge Points");
+        assertThat(source.getMessage("log.title", null, I18nConfiguration.PT_BR))
+            .isEqualTo("Logs do Sistema");
+        assertThat(source.getMessage("log.title", null, Locale.ENGLISH))
+            .isEqualTo("System Logs");
+        assertThat(source.getMessage("commercial.title", null, I18nConfiguration.PT_BR))
+            .contains("Painel Comercial");
+        assertThat(source.getMessage("commercial.title", null, Locale.ENGLISH))
+            .contains("Commercial Dashboard");
+    }
+
+    @Test
+    public void portugueseAndEnglishBundlesHaveExactKeyParity() throws Exception {
+        Properties pt = loadBundle("messages_pt_BR.properties");
+        Properties en = loadBundle("messages_en.properties");
+
+        assertThat(pt.stringPropertyNames()).containsExactlyInAnyOrderElementsOf(en.stringPropertyNames());
+        for (String key : pt.stringPropertyNames()) {
+            assertThat(pt.getProperty(key)).as("pt-BR key %s", key).isNotBlank();
+            assertThat(en.getProperty(key)).as("en key %s", key).isNotBlank();
+        }
+    }
+
+    @Test
+    public void logControllerRendersStyledLogViewAndRawTextEndpoint() throws Exception {
+        LogController controller = new LogController();
+        Model model = new ConcurrentModel();
+
+        String view = controller.logPage(model);
+        assertThat(view).isEqualTo("log");
+        assertThat(model.containsAttribute("logAvailable")).isTrue();
+        assertThat(model.containsAttribute("logFilePath")).isTrue();
+        assertThat(model.containsAttribute("logLines")).isTrue();
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        controller.logRaw(response);
+        assertThat(response.getContentType()).startsWith("text/plain");
+    }
+
+    private static Properties loadBundle(String name) throws Exception {
+        Properties props = new Properties();
+        try (var is = I18nAndPaginationTest.class.getClassLoader().getResourceAsStream(name)) {
+            assertThat(is).as("classpath resource %s", name).isNotNull();
+            try (var reader = new InputStreamReader(is, StandardCharsets.UTF_8)) {
+                props.load(reader);
+            }
+        }
+        return props;
     }
 
     @Test

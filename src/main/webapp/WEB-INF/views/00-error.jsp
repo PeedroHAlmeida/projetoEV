@@ -18,15 +18,21 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 --%>
+<%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" language="java" %>
 <%@ include file="00-header.jsp" %>
 <div class="error">
-    <h3>Error:</h3>
-    <p>${exception}</p>
+    <h3><spring:message code="error.heading" text="Erro:"/></h3>
+    <p><c:out value="${exception}"/></p>
     <c:if test="${not empty exception.cause}">
-        <h3>Reason:</h3>
-        <p>${exception.cause}</p>
+        <h3><spring:message code="error.reason" text="Motivo:"/></h3>
+        <p><c:out value="${exception.cause}"/></p>
     </c:if>
     <br>
-    <p>You can <a href="javascript:window.history.back()">go back</a> or, for more detail, <a href="${ctxPath}/manager/log">view the log</a></p>
+    <p>
+        <spring:message code="error.youCan" text="Você pode"/>
+        <a href="javascript:window.history.back()"><spring:message code="error.goBack" text="voltar à página anterior"/></a>
+        <spring:message code="error.orMoreDetail" text="ou, para mais detalhes,"/>
+        <a href="${ctxPath}/manager/log"><spring:message code="error.viewLog" text="visualizar os logs"/></a>.
+    </p>
 </div>
 <%@ include file="00-footer.jsp" %>
