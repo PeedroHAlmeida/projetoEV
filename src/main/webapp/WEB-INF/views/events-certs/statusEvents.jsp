@@ -90,13 +90,14 @@
         <tbody>
         <c:forEach items="${events}" var="event">
             <tr>
-                <td>${event.eventType}</td>
-                <td><a href="${ctxPath}/manager/events/status/${event.eventType}/${event.jobId}">${event.jobId}</a></td>
-                <td><a href="${ctxPath}/manager/chargepoints/details/${event.chargeBoxPk}">${event.chargeBoxId}</a></td>
-                <td>${event.status}</td>
+                <td><encode:forHtml value="${event.eventType}"/></td>
+                <td><a href="${ctxPath}/manager/events/status/<encode:forUriComponent value='${event.eventType}'/>/${event.jobId}">${event.jobId}</a></td>
+                <td><a href="${ctxPath}/manager/chargepoints/details/${event.chargeBoxPk}"><encode:forHtml value="${event.chargeBoxId}"/></a></td>
+                <td><encode:forHtml value="${event.status}"/></td>
                 <td data-sort-value="${event.timestamp.millis}">${event.timestamp}</td>
             </tr>
         </c:forEach>
         </tbody>
     </table>
+</div>
 <%@ include file="../00-footer.jsp" %>

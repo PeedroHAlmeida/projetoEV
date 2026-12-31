@@ -116,9 +116,9 @@ Transactions
         <c:forEach items="${transList}" var="ta">
             <tr>
                 <td><a href="${ctxPath}/manager/transactions/details/${ta.id}">${ta.id}</a></td>
-                <td><a href="${ctxPath}/manager/chargepoints/details/${ta.chargeBoxPk}">${ta.chargeBoxId}</a></td>
+                <td><a href="${ctxPath}/manager/chargepoints/details/${ta.chargeBoxPk}"><encode:forHtml value="${ta.chargeBoxId}"/></a></td>
                 <td>${ta.connectorId}</td>
-                <td><a href="${ctxPath}/manager/ocppTags/details/${ta.ocppTagPk}">${ta.ocppIdTag}</a></td>
+                <td><a href="${ctxPath}/manager/ocppTags/details/${ta.ocppTagPk}"><encode:forHtml value="${ta.ocppIdTag}"/></a></td>
                 <td><a href="${ctxPath}/manager/users/details/${ta.userId}">${ta.userId}</a></td>
                 <td data-sort-value="${ta.startTimestamp.millis}">${ta.startTimestampFormatted}</td>
                 <td>${ta.startValue}</td>

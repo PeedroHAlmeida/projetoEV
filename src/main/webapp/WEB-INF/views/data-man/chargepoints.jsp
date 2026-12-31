@@ -131,10 +131,10 @@
             </thead>
             <tbody>
             <c:forEach items="${cpList}" var="cp">
-                <tr><td><a href="${ctxPath}/manager/chargepoints/details/${cp.chargeBoxPk}">${cp.chargeBoxId}</a></td>
-                    <td>${cp.description}</td>
-                    <td>${cp.ocppProtocol}</td>
-                    <td data-sort-value="${cp.lastHeartbeatTimestampDT.millis}">${cp.lastHeartbeatTimestamp}</td>
+                <tr><td><a href="${ctxPath}/manager/chargepoints/details/${cp.chargeBoxPk}"><encode:forHtml value="${cp.chargeBoxId}"/></a></td>
+                    <td><encode:forHtml value="${cp.description}"/></td>
+                    <td><encode:forHtml value="${cp.ocppProtocol}"/></td>
+                    <td data-sort-value="${cp.lastHeartbeatTimestampDT.millis}"><encode:forHtml value="${cp.lastHeartbeatTimestamp}"/></td>
                     <td>
                         <form:form action="${ctxPath}/manager/chargepoints/delete/${cp.chargeBoxPk}">
                             <input type="submit" class="redSubmit" value="Delete">

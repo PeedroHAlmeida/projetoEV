@@ -23,6 +23,8 @@ import org.springframework.stereotype.Service;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Collection;
@@ -63,13 +65,23 @@ public class TotpService {
     }
 
     public boolean verifyCode(String secretBase32, String code, Instant now) {
-        if (secretBase32 == null || code == null || !code.matches("\\d{6}")) {
+        if (secretBase32 == null || secretBase32.isBlank() || code == null || !code.matches("\\d{6}")) {
             return false;
         }
-        byte[] key = decodeBase32(secretBase32);
+        final byte[] key;
+        try {
+            key = decodeBase32(secretBase32);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (key.length == 0) {
+            return false;
+        }
+        byte[] expectedBytes = code.getBytes(StandardCharsets.US_ASCII);
         long currentCounter = now.getEpochSecond() / TIME_STEP_SECONDS;
         for (long offset = -1; offset <= 1; offset++) {
-            if (generateHotp(key, currentCounter + offset).equals(code)) {
+            byte[] candidateBytes = generateHotp(key, currentCounter + offset).getBytes(StandardCharsets.US_ASCII);
+            if (MessageDigest.isEqual(candidateBytes, expectedBytes)) {
                 return true;
             }
         }

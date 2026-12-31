@@ -374,6 +374,13 @@ a:hover, a:active {
   box-shadow: var(--ev-shadow-xs);
 }
 
+.ev-signout-form {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+}
+
+.ev-topbar-action,
 .ev-topbar-action:link,
 .ev-topbar-action:visited {
   display: inline-flex;
@@ -385,9 +392,12 @@ a:hover, a:active {
   border: 1px solid var(--ev-border);
   background: var(--ev-surface);
   color: var(--ev-ink-secondary);
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
   text-decoration: none;
+  cursor: pointer;
   transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
 }
 

@@ -32,11 +32,11 @@
     <center>
         <table id='details' class='cpd'>
             <thead><tr><th>Task Details</th><th></th></tr></thead>
-            <tr><td>Operation name</td><td>${task.operationName}</td></tr>
+            <tr><td>Operation name</td><td><encode:forHtml value="${task.operationName}"/></td></tr>
             <c:forEach var="entry" items="${task.customDetails}">
-                <tr><td>${entry.key}</td><td>${entry.value}</td></tr>
+                <tr><td><encode:forHtml value="${entry.key}"/></td><td><encode:forHtml value="${entry.value}"/></td></tr>
             </c:forEach>
-            <tr><td>Origin</td><td>${task.origin} (${task.caller})</td></tr>
+            <tr><td>Origin</td><td><encode:forHtml value="${task.origin}"/> (<encode:forHtml value="${task.caller}"/>)</td></tr>
             <tr><td>Start timestamp</td><td>${task.startTimestamp}</td></tr>
             <tr><td>End timestamp</td><td>${task.endTimestamp}</td></tr>
             <tr><td># of charge point requests</td><td>${task.resultMap.size()}</td></tr>
@@ -51,18 +51,18 @@
         <tbody>
         <c:forEach items="${task.resultMap}" var="result">
             <tr>
-                <td>${result.key}</td>
+                <td><encode:forHtml value="${result.key}"/></td>
                 <td>
                     <c:choose>
                         <c:when test="${result.value.details == null}">
                             <encode:forHtml value="${result.value.response}" />
                         </c:when>
                         <c:otherwise>
-                            <encode:forHtml value="${result.value.response}" /> (<a href="${ctxPath}/manager/operations/tasks/${taskId}/details/${result.key}/">Details</a>)
+                            <encode:forHtml value="${result.value.response}" /> (<a href="${ctxPath}/manager/operations/tasks/${taskId}/details/<encode:forUriComponent value='${result.key}'/>/">Details</a>)
                         </c:otherwise>
                     </c:choose>
                 </td>
-                <td>${result.value.errorMessage}</td>
+                <td><encode:forHtml value="${result.value.errorMessage}"/></td>
             </tr>
         </c:forEach>
         </tbody>

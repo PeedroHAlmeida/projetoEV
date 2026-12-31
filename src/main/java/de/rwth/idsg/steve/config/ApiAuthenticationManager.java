@@ -24,11 +24,11 @@ import de.rwth.idsg.steve.service.WebUserService;
 import de.rwth.idsg.steve.web.api.ApiControllerAdvice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -52,9 +52,12 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class ApiAuthenticationManager implements AuthenticationManager, AuthenticationEntryPoint {
 
+    private static final String INVALID_CREDENTIALS_MESSAGE = "Credenciais de API inválidas.";
+
     private final WebUserService webUserService;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper jacksonObjectMapper;
+    private volatile String dummyPasswordHash;
 
     @Override
     public Authentication authenticate(Authentication authentication) throws AuthenticationException {
@@ -62,17 +65,22 @@ public class ApiAuthenticationManager implements AuthenticationManager, Authenti
         String apiPassword = (String) authentication.getCredentials();
 
         if (Strings.isNullOrEmpty(username) || Strings.isNullOrEmpty(apiPassword)) {
-            throw new BadCredentialsException("Required parameters missing");
+            throw new BadCredentialsException(INVALID_CREDENTIALS_MESSAGE);
         }
 
         UserDetails userDetails = webUserService.loadUserByUsernameForApi(username);
         if (!areValuesSet(userDetails)) {
-            throw new DisabledException("The user does not exist, exists but is disabled or has API access disabled.");
+            // V3-007 (CWE-204): Equalize response time & error message to prevent username enumeration.
+            String dummyHash = getOrInitDummyHash();
+            if (dummyHash != null) {
+                passwordEncoder.matches(apiPassword, dummyHash);
+            }
+            throw new BadCredentialsException(INVALID_CREDENTIALS_MESSAGE);
         }
 
         boolean match = passwordEncoder.matches(apiPassword, userDetails.getPassword());
         if (!match) {
-            throw new BadCredentialsException("Invalid password");
+            throw new BadCredentialsException(INVALID_CREDENTIALS_MESSAGE);
         }
 
         return UsernamePasswordAuthenticationToken.authenticated(
@@ -91,12 +99,26 @@ public class ApiAuthenticationManager implements AuthenticationManager, Authenti
         var apiResponse = ApiControllerAdvice.createResponse(
             request.getRequestURL().toString(),
             status,
-            authException.getMessage()
+            INVALID_CREDENTIALS_MESSAGE
         );
 
         response.setStatus(status.value());
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"ProjetoEV\"");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
         response.getWriter().print(jacksonObjectMapper.writeValueAsString(apiResponse));
+    }
+
+    private String getOrInitDummyHash() {
+        String cached = dummyPasswordHash;
+        if (cached != null) {
+            return cached;
+        }
+        String encoded = passwordEncoder.encode("timing-equalization-placeholder");
+        if (encoded != null) {
+            dummyPasswordHash = encoded;
+        }
+        return encoded;
     }
 
     private static boolean areValuesSet(UserDetails userDetails) {

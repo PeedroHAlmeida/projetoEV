@@ -42,7 +42,7 @@
         Error while trying to add OCPP Tag list:
         <ul>
             <c:forEach var="error" items="${errors.allErrors}">
-                <li>${error.defaultMessage}</li>
+                <li><encode:forHtml value="${error.defaultMessage}"/></li>
             </c:forEach>
         </ul>
     </div>
@@ -52,7 +52,7 @@
         Error while trying to add an OCPP Tag:
         <ul>
             <c:forEach var="error" items="${errors.allErrors}">
-                <li>${error.defaultMessage}</li>
+                <li><encode:forHtml value="${error.defaultMessage}"/></li>
             </c:forEach>
         </ul>
     </div>

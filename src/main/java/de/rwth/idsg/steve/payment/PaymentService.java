@@ -20,6 +20,7 @@ package de.rwth.idsg.steve.payment;
 
 import de.rwth.idsg.steve.SteveException;
 import de.rwth.idsg.steve.customer.WalletService;
+import de.rwth.idsg.steve.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;
@@ -240,14 +241,20 @@ public class PaymentService {
     }
 
     public ReconciliationSummary reconcileDaily(LocalDate date) {
+        return reconcileDaily(date, TenantContext.getTenantId());
+    }
+
+    public ReconciliationSummary reconcileDaily(LocalDate date, long tenantId) {
         Instant start = date.atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant end = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
         List<Record> rows = dsl.fetch(
-            "SELECT status, COUNT(*) AS cnt, COALESCE(SUM(amount), 0.00) AS total_amount "
-                + "FROM payment_transaction "
-                + "WHERE created_at >= ? AND created_at < ? "
-                + "GROUP BY status",
+            "SELECT pt.status, COUNT(*) AS cnt, COALESCE(SUM(pt.amount), 0.00) AS total_amount "
+                + "FROM payment_transaction pt "
+                + "INNER JOIN customer_account ca ON ca.customer_id = pt.customer_id "
+                + "WHERE ca.tenant_id = ? AND pt.created_at >= ? AND pt.created_at < ? "
+                + "GROUP BY pt.status",
+            tenantId,
             Timestamp.from(start),
             Timestamp.from(end)
         );

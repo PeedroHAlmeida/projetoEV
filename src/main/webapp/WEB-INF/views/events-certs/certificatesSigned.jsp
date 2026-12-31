@@ -103,14 +103,14 @@
         <tbody>
         <c:forEach items="${certificates}" var="cert">
             <tr>
-                <td><a href="${ctxPath}/manager/chargepoints/details/${cert.chargeBoxPk}">${cert.chargeBoxId}</a></td>
+                <td><a href="${ctxPath}/manager/chargepoints/details/${cert.chargeBoxPk}"><encode:forHtml value="${cert.chargeBoxId}"/></a></td>
                 <td><encode:forHtml value="${cert.serialNumber}" /></td>
                 <td><encode:forHtml value="${cert.issuerName}" /></td>
                 <td><encode:forHtml value="${cert.subjectName}" /></td>
                 <td><encode:forHtml value="${cert.organizationName}" /></td>
                 <td data-sort-value="${cert.validFrom.millis}">${cert.validFrom}</td>
                 <td data-sort-value="${cert.validTo.millis}">${cert.validTo}</td>
-                <td><${cert.accepted}</td>
+                <td><encode:forHtml value="${cert.accepted}"/></td>
                 <td data-sort-value="${cert.respondedAt.millis}">${cert.respondedAt}</td>
             </tr>
         </c:forEach>

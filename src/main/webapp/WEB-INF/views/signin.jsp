@@ -57,6 +57,12 @@
         <c:if test="${param.error != null}">
             <div class="error" role="alert"><spring:message code="auth.signin.error" text="Usuário ou senha incorretos."/></div>
         </c:if>
+        <c:if test="${param.rateLimited != null}">
+            <div class="error" role="alert"><spring:message code="auth.signin.rateLimited" text="Muitas tentativas de login. Aguarde 1 minuto antes de tentar novamente."/></div>
+        </c:if>
+        <c:if test="${param.logout != null}">
+            <div class="info" role="status"><spring:message code="auth.signin.logout" text="Sessão encerrada com segurança."/></div>
+        </c:if>
 
         <form method="POST" action="${ctxPath}/manager/signin">
             <div class="ev-field">

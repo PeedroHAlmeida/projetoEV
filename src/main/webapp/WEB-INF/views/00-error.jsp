@@ -20,26 +20,34 @@
 --%>
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" language="java" %>
 <%@ include file="00-header.jsp" %>
-<div class="ev-error-card">
+<div class="ev-error-card" role="alert">
     <div class="ev-error-header">
         <span class="ev-error-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
         </span>
         <div>
-            <h2 style="margin:0;font-size:17px;"><spring:message code="error.heading" text="Erro na operação"/></h2>
+            <h2 style="margin:0;font-size:17px;">
+                <spring:message code="error.heading" text="Erro na operação"/>
+                <c:if test="${not empty errorStatus}"> (<c:out value="${errorStatus}"/>)</c:if>
+            </h2>
         </div>
     </div>
 
-    <div class="ev-error-detail"><c:out value="${exception}"/></div>
+    <div class="ev-error-detail">
+        <c:choose>
+            <c:when test="${not empty errorMessage}"><c:out value="${errorMessage}"/></c:when>
+            <c:otherwise><spring:message code="error.generic" text="Ocorreu um erro ao processar sua solicitação."/></c:otherwise>
+        </c:choose>
+    </div>
 
-    <c:if test="${not empty exception.cause}">
-        <div class="ev-sub-heading"><spring:message code="error.reason" text="Motivo técnico"/></div>
-        <div class="ev-error-detail"><c:out value="${exception.cause}"/></div>
+    <c:if test="${not empty errorRefId}">
+        <div class="ev-sub-heading"><spring:message code="error.refId" text="Código de referência"/></div>
+        <div class="ev-error-detail"><code><c:out value="${errorRefId}"/></code></div>
     </c:if>
 
     <div class="ev-page-actions">
         <a class="ev-btn ev-btn-secondary" href="javascript:window.history.back()"><spring:message code="error.goBack" text="Voltar à página anterior"/></a>
-        <a class="ev-btn ev-btn-primary" href="${ctxPath}/manager/log"><spring:message code="error.viewLog" text="Visualizar os logs"/></a>
+        <a class="ev-btn ev-btn-primary" href="${ctxPath}/manager/home"><spring:message code="nav.home" text="Início"/></a>
     </div>
 </div>
 <%@ include file="00-footer.jsp" %>

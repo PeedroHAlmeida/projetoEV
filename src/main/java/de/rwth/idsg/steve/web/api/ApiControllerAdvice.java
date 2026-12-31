@@ -40,6 +40,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 import java.util.Map;
@@ -59,7 +65,8 @@ import java.util.Map;
     "de.rwth.idsg.steve.web.api",
     "de.rwth.idsg.steve.identity.web",
     "de.rwth.idsg.steve.payment.web",
-    "de.rwth.idsg.steve.web.realtime"
+    "de.rwth.idsg.steve.web.realtime",
+    "de.rwth.idsg.steve.ocpi.web"
 })
 @Slf4j
 public class ApiControllerAdvice {
@@ -174,6 +181,61 @@ public class ApiControllerAdvice {
         return createResponse(url, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Tipo de conteúdo (Content-Type) não suportado.");
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ResponseStatus(value = HttpStatus.CONFLICT)
+    public ApiErrorResponse handleDataIntegrityViolation(HttpServletRequest req, DataIntegrityViolationException exception) {
+        String url = req.getRequestURL().toString();
+        log.warn("Data integrity violation on {}", url);
+        return createResponse(
+            url,
+            HttpStatus.CONFLICT,
+            "Conflito de integridade de dados: registro duplicado ou referência inválida."
+        );
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(value = HttpStatus.BAD_REQUEST)
+    public ApiErrorResponse handleIllegalArgument(HttpServletRequest req, IllegalArgumentException exception) {
+        String url = req.getRequestURL().toString();
+        log.warn("Invalid argument on {}: {}", url, exception.getMessage());
+        return createResponse(
+            url,
+            HttpStatus.BAD_REQUEST,
+            "Parâmetro ou valor inválido na requisição."
+        );
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    @ResponseStatus(value = HttpStatus.BAD_REQUEST)
+    public ApiErrorResponse handleConstraintViolation(HttpServletRequest req, ConstraintViolationException exception) {
+        String url = req.getRequestURL().toString();
+        List<Map<String, String>> fieldErrors = exception.getConstraintViolations().stream()
+            .map(ApiControllerAdvice::toConstraintErrorMap)
+            .toList();
+        return createResponse(
+            url,
+            HttpStatus.BAD_REQUEST,
+            "Dados inválidos na requisição. Verifique os parâmetros informados.",
+            fieldErrors
+        );
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(value = HttpStatus.NOT_FOUND)
+    public ApiErrorResponse handleNoResourceFound(HttpServletRequest req, NoResourceFoundException exception) {
+        String url = req.getRequestURL().toString();
+        return createResponse(url, HttpStatus.NOT_FOUND, "Recurso não encontrado.");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> handleMaxUploadSize(HttpServletRequest req, MaxUploadSizeExceededException exception) {
+        String url = req.getRequestURL().toString();
+        HttpStatus status = HttpStatus.valueOf(413);
+        return ResponseEntity.status(status).body(
+            createResponse(url, status, "O tamanho do payload excede o limite permitido.")
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     @ResponseStatus(value = HttpStatus.INTERNAL_SERVER_ERROR)
     public ApiErrorResponse handleException(HttpServletRequest req, Exception exception) {
@@ -215,6 +277,12 @@ public class ApiControllerAdvice {
     private static Map<String, String> toFieldErrorMap(FieldError fe) {
         String msg = fe.getDefaultMessage() == null ? "Valor inválido." : fe.getDefaultMessage();
         return Map.of("field", fe.getField(), "message", msg);
+    }
+
+    private static Map<String, String> toConstraintErrorMap(ConstraintViolation<?> cv) {
+        String field = cv.getPropertyPath() == null ? "param" : cv.getPropertyPath().toString();
+        String msg = cv.getMessage() == null ? "Valor inválido." : cv.getMessage();
+        return Map.of("field", field, "message", msg);
     }
 
     @Data

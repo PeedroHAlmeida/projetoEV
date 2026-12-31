@@ -261,7 +261,7 @@ public class ChargePointRepositoryImpl implements ChargePointRepository {
                                  .fetchOne();
 
         if (cbr == null) {
-            throw new SteveException("Charge point not found");
+            throw new SteveException.NotFound("Charge point not found");
         }
 
         var address = addressRepository.get(ctx, cbr.getAddressPk());

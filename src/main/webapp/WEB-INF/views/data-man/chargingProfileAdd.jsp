@@ -30,7 +30,7 @@
         Error while trying to add a charging profile:
         <ul>
             <c:forEach var="error" items="${errors.allErrors}">
-                <li>${error.defaultMessage}</li>
+                <li><encode:forHtml value="${error.defaultMessage}"/></li>
             </c:forEach>
         </ul>
     </div>

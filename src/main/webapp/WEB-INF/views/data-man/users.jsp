@@ -85,11 +85,11 @@
                         <a href="${ctxPath}/manager/ocppTags/details/${it.ocppTagPk}"><c:out value="${it.idTag}"/></a>${loop.last ? '' : ', '}
                     </c:forEach>
                 </td>
-                <td>${cr.name}</td>
-                <td>${cr.phone}</td>
-                <td>${cr.email}</td>
+                <td><encode:forHtml value="${cr.name}"/></td>
+                <td><encode:forHtml value="${cr.phone}"/></td>
+                <td><encode:forHtml value="${cr.email}"/></td>
                 <td><c:forEach items="${cr.notificationFeatures}" var="eF">
-                        ${eF}<br/>
+                        <encode:forHtml value="${eF}"/><br/>
                     </c:forEach>
                 </td>
                 <td><form:form action="${ctxPath}/manager/users/delete/${cr.userPk}">

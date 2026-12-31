@@ -19,6 +19,7 @@
 
 --%>
 <%@ taglib prefix="form" uri="http://www.springframework.org/tags/form" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <table class="userInput">
 	<thead><tr><th>Misc.</th><th></th></thead>
 	<tr><td>Description:</td><td><form:input path="description"/></td></tr>
@@ -26,8 +27,8 @@
 		<td>Admin Address:</td>
 		<td>
 			<form:input path="adminAddress"/>
-			<c:if test="${not empty cp.chargeBox.adminAddress}">
-				<a target="_blank" href="${cp.chargeBox.adminAddress}">Go</a>
+			<c:if test="${not empty cp.chargeBox.adminAddress and (fn:startsWith(cp.chargeBox.adminAddress, 'http://') or fn:startsWith(cp.chargeBox.adminAddress, 'https://'))}">
+				<a target="_blank" rel="noopener noreferrer" href="<encode:forHtmlAttribute value='${cp.chargeBox.adminAddress}'/>">Go</a>
 			</c:if>
 		</td>
 	</tr>
