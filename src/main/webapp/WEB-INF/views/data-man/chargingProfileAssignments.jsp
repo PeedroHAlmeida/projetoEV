@@ -71,10 +71,10 @@
         <tbody>
         <c:forEach items="${assignments}" var="a">
             <tr>
-                <td><a href="${ctxPath}/manager/chargepoints/details/${a.chargeBoxPk}">${a.chargeBoxId}</a></td>
+                <td><a href="${ctxPath}/manager/chargepoints/details/${a.chargeBoxPk}"><encode:forHtml value="${a.chargeBoxId}"/></a></td>
                 <td>${a.connectorId}</td>
                 <td><a href="${ctxPath}/manager/chargingProfiles/details/${a.chargingProfilePk}">${a.chargingProfilePk}</a></td>
-                <td>${a.chargingProfileDescription}</td>
+                <td><encode:forHtml value="${a.chargingProfileDescription}"/></td>
             </tr>
         </c:forEach>
         </tbody>

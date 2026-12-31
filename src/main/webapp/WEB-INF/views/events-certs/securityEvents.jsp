@@ -75,8 +75,8 @@
         <tbody>
         <c:forEach items="${events}" var="event">
             <tr>
-                <td><a href="${ctxPath}/manager/chargepoints/details/${event.chargeBoxPk}">${event.chargeBoxId}</a></td>
-                <td>${event.type}</td>
+                <td><a href="${ctxPath}/manager/chargepoints/details/${event.chargeBoxPk}"><encode:forHtml value="${event.chargeBoxId}"/></a></td>
+                <td><encode:forHtml value="${event.type}"/></td>
                 <td><encode:forHtml value="${event.techInfo}" /></td>
                 <td data-sort-value="${event.timestamp.millis}">${event.timestamp}</td>
             </tr>

@@ -240,12 +240,15 @@
                     <a href="?lang=pt-BR" class="${pageContext.response.locale.language == 'pt' ? 'is-active' : ''}" title="Português (BR)">PT</a>
                     <a href="?lang=en" class="${pageContext.response.locale.language != 'pt' ? 'is-active' : ''}" title="English (EN)">EN</a>
                 </div>
-                <a class="ev-topbar-action ev-signout" href="${ctxPath}/manager/signout">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-                    </svg>
-                    <span><spring:message code="nav.signout" text="Sair"/></span>
-                </a>
+                <form method="post" action="${ctxPath}/manager/signout" class="ev-signout-form">
+                    <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
+                    <button type="submit" class="ev-topbar-action ev-signout">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+                        </svg>
+                        <span><spring:message code="nav.signout" text="Sair"/></span>
+                    </button>
+                </form>
             </div>
         </header>
 

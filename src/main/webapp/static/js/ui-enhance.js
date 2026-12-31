@@ -239,9 +239,43 @@
     });
   }
 
+  function enhanceDestructiveConfirmations() {
+    const isPt = (document.documentElement.lang || '').toLowerCase().startsWith('pt');
+    document.querySelectorAll('form').forEach((form) => {
+      const dangerBtn = form.querySelector('input.redSubmit, button.redSubmit');
+      if (!dangerBtn) return;
+      const inlineOnClick = dangerBtn.getAttribute('onclick') || '';
+      if (inlineOnClick.includes('confirm(')) return;
+
+      const action = (form.getAttribute('action') || '').toLowerCase();
+      let msg;
+      if (action.includes('/stop')) {
+        msg = isPt
+          ? 'Tem certeza que deseja encerrar manualmente esta transação?'
+          : 'Are you sure you want to manually stop this transaction?';
+      } else if (action.includes('/disconnect')) {
+        msg = isPt
+          ? 'Tem certeza que deseja desconectar esta estação de recarga?'
+          : 'Are you sure you want to disconnect this charging station?';
+      } else {
+        msg = isPt
+          ? 'Tem certeza que deseja excluir este registro? Esta ação não pode ser desfeita.'
+          : 'Are you sure you want to delete this record? This action cannot be undone.';
+      }
+
+      form.addEventListener('submit', (ev) => {
+        if (!window.confirm(msg)) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+        }
+      });
+    });
+  }
+
   function enhanceFormSubmits() {
     document.querySelectorAll('form').forEach((form) => {
-      form.addEventListener('submit', () => {
+      form.addEventListener('submit', (ev) => {
+        if (ev.defaultPrevented) return;
         // Never disable named submit inputs synchronously or Spring MVC loses the button parameter name.
         const method = (form.getAttribute('method') || 'get').toLowerCase();
         if (method === 'post') {
@@ -262,6 +296,7 @@
     setTimeout(() => {
       enhanceStatusBadges();
     }, 0);
+    enhanceDestructiveConfirmations();
     enhanceFormSubmits();
   }
 

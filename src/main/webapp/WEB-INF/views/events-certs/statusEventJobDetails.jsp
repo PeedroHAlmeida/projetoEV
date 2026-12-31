@@ -41,10 +41,10 @@
     <c:when test="${'LogUpload'.equals(eventType)}">
         <section><span>Log Upload Job Details</span></section>
         <table class="userInput">
-            <tr><td>Job/Request ID:</td><td><a href="${ctxPath}/manager/events/status?eventType=${eventType}&jobId=${details.jobId}">${details.jobId}</a></td></tr>
+            <tr><td>Job/Request ID:</td><td><a href="${ctxPath}/manager/events/status?eventType=<encode:forUriComponent value='${eventType}'/>&amp;jobId=${details.jobId}">${details.jobId}</a></td></tr>
             <tr><td>Created at:</td><td>${details.createdAt}</td></tr>
-            <tr><td>Log Type:</td><td>${details.logType}</td></tr>
-            <tr><td>Remote Location:</td><td>${details.remoteLocation}</td></tr>
+            <tr><td>Log Type:</td><td><encode:forHtml value="${details.logType}"/></td></tr>
+            <tr><td>Remote Location:</td><td><encode:forHtml value="${details.remoteLocation}"/></td></tr>
             <tr><td>Oldest timestamp:</td><td>${details.oldestTimestamp}</td></tr>
             <tr><td>Latest timestamp:</td><td>${details.latestTimestamp}</td></tr>
         </table>

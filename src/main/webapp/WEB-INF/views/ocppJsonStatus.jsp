@@ -48,10 +48,10 @@ Connection Status for JSON Charge Points
                 <td>
                     <c:choose>
                       <c:when test="${not empty s.chargeBoxPk}">
-                        <a href="${ctxPath}/manager/chargepoints/details/${s.chargeBoxPk}">${s.chargeBoxId}</a>
+                        <a href="${ctxPath}/manager/chargepoints/details/${s.chargeBoxPk}"><encode:forHtml value="${s.chargeBoxId}"/></a>
                       </c:when>
                       <c:otherwise>
-                        ${s.chargeBoxId}
+                        <encode:forHtml value="${s.chargeBoxId}"/>
                       </c:otherwise>
                     </c:choose>
                 </td>

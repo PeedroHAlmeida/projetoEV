@@ -125,12 +125,12 @@
 					<a href="${ctxPath}/manager/transactions/query?type=ALL&transactionPk=${res.transactionId}">${res.transactionId}</a>
 				</c:if>
 			</td>
-			<td><a href="${ctxPath}/manager/ocppTags/details/${res.ocppTagPk}">${res.ocppIdTag}</a></td>
-			<td><a href="${ctxPath}/manager/chargepoints/details/${res.chargeBoxPk}">${res.chargeBoxId}</a></td>
+			<td><a href="${ctxPath}/manager/ocppTags/details/${res.ocppTagPk}"><encode:forHtml value="${res.ocppIdTag}"/></a></td>
+			<td><a href="${ctxPath}/manager/chargepoints/details/${res.chargeBoxPk}"><encode:forHtml value="${res.chargeBoxId}"/></a></td>
 			<td>${res.connectorId}</td>
 			<td data-sort-value="${res.startDatetimeDT.millis}">${res.startDatetime}</td>
 			<td data-sort-value="${res.expiryDatetimeDT.millis}">${res.expiryDatetime}</td>
-			<td>${res.status}</td>
+			<td><encode:forHtml value="${res.status}"/></td>
 		</tr>
 	</c:forEach>
 	</tbody>

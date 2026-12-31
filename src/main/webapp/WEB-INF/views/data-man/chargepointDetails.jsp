@@ -36,7 +36,7 @@
         Error while trying to update a charge point:
         <ul>
             <c:forEach var="error" items="${errors.allErrors}">
-                <li>${error.defaultMessage}</li>
+                <li><encode:forHtml value="${error.defaultMessage}"/></li>
             </c:forEach>
         </ul>
     </div>
@@ -55,27 +55,27 @@
             <tr>
                 <td>Transactions:</td>
                 <td>
-                    <a href="${ctxPath}/manager/transactions/query?chargeBoxId=${chargePointForm.chargeBoxId}&amp;type=ACTIVE">ACTIVE</a>
+                    <a href="${ctxPath}/manager/transactions/query?chargeBoxId=<encode:forUriComponent value='${chargePointForm.chargeBoxId}'/>&amp;type=ACTIVE">ACTIVE</a>
                      /
-                    <a href="${ctxPath}/manager/transactions/query?chargeBoxId=${chargePointForm.chargeBoxId}&amp;type=ALL">ALL</a>
+                    <a href="${ctxPath}/manager/transactions/query?chargeBoxId=<encode:forUriComponent value='${chargePointForm.chargeBoxId}'/>&amp;type=ALL">ALL</a>
                 </td>
             </tr>
             <tr>
                 <td>Reservations:</td>
                 <td>
-                    <a href="${ctxPath}/manager/reservations/query?chargeBoxId=${chargePointForm.chargeBoxId}&amp;periodType=ACTIVE">ACTIVE</a>
+                    <a href="${ctxPath}/manager/reservations/query?chargeBoxId=<encode:forUriComponent value='${chargePointForm.chargeBoxId}'/>&amp;periodType=ACTIVE">ACTIVE</a>
                 </td>
             </tr>
             <tr>
                 <td>Connector Status:</td>
                 <td>
-                    <a href="${ctxPath}/manager/home/connectorStatus/query?chargeBoxId=${chargePointForm.chargeBoxId}">ALL</a>
+                    <a href="${ctxPath}/manager/home/connectorStatus/query?chargeBoxId=<encode:forUriComponent value='${chargePointForm.chargeBoxId}'/>">ALL</a>
                 </td>
             </tr>
             <tr>
                 <td>Charging Profiles:</td>
                 <td>
-                    <a href="${ctxPath}/manager/chargingProfiles/assignments?chargeBoxId=${chargePointForm.chargeBoxId}">ALL</a>
+                    <a href="${ctxPath}/manager/chargingProfiles/assignments?chargeBoxId=<encode:forUriComponent value='${chargePointForm.chargeBoxId}'/>">ALL</a>
                 </td>
             </tr>
             </tbody>

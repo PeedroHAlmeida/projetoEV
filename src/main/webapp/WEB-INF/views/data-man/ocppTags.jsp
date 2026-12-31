@@ -156,11 +156,11 @@
             <tbody>
             <c:forEach items="${ocppTagList}" var="item">
                 <tr>
-                    <td><a href="${ctxPath}/manager/ocppTags/details/${item.ocppTagPk}">${item.idTag}</a></td>
+                    <td><a href="${ctxPath}/manager/ocppTags/details/${item.ocppTagPk}"><encode:forHtml value="${item.idTag}"/></a></td>
                     <td><a href="${ctxPath}/manager/users/details/${item.userPk}">${item.userPk}</a></td>
                     <td>
                         <c:if test="${not empty item.parentIdTag}">
-                            <a href="${ctxPath}/manager/ocppTags/details/${item.parentOcppTagPk}">${item.parentIdTag}</a>
+                            <a href="${ctxPath}/manager/ocppTags/details/${item.parentOcppTagPk}"><encode:forHtml value="${item.parentIdTag}"/></a>
                         </c:if>
                     </td>
                     <td data-sort-value="${item.expiryDate.millis}">${item.expiryDateFormatted}</td>

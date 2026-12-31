@@ -100,10 +100,10 @@
                 <tr>
                     <td><a href="${ctxPath}/manager/chargingProfiles/details/${cp.chargingProfilePk}">${cp.chargingProfilePk}</a></td>
                     <td>${cp.stackLevel}</td>
-                    <td>${cp.description}</td>
-                    <td>${cp.profilePurpose}</td>
-                    <td>${cp.profileKind}</td>
-                    <td>${cp.recurrencyKind}</td>
+                    <td><encode:forHtml value="${cp.description}"/></td>
+                    <td><encode:forHtml value="${cp.profilePurpose}"/></td>
+                    <td><encode:forHtml value="${cp.profileKind}"/></td>
+                    <td><encode:forHtml value="${cp.recurrencyKind}"/></td>
                     <td data-sort-value="${cp.validFrom.millis}">${cp.validFrom}</td>
                     <td data-sort-value="${cp.validTo.millis}">${cp.validTo}</td>
                     <td>
