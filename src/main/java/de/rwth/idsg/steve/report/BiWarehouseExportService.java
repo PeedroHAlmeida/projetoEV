@@ -19,18 +19,23 @@
 package de.rwth.idsg.steve.report;
 
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Data Warehouse & BI star-schema JSONL exporter (read-only analytics pipeline) (D-21).
+ * Data Warehouse & BI star-schema JSONL exporter using Jackson serialization to prevent JSON injection (D-21 / AUD-011).
  */
 @Service
 public class BiWarehouseExportService {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public record FactChargingSession(
         long tenantId,
@@ -47,12 +52,16 @@ public class BiWarehouseExportService {
             return "";
         }
         return facts.stream()
-            .map(f -> "{\"tenantId\":" + f.tenantId()
-                + ",\"transactionPk\":" + f.transactionPk()
-                + ",\"chargeBoxId\":\"" + f.chargeBoxId() + "\""
-                + ",\"energyWh\":" + f.energyWh()
-                + ",\"revenueBrl\":\"" + f.revenueBrl().setScale(2, RoundingMode.HALF_UP).toPlainString() + "\""
-                + ",\"completedAt\":\"" + f.completedAt() + "\"}")
+            .map(f -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("tenantId", f.tenantId());
+                row.put("transactionPk", f.transactionPk());
+                row.put("chargeBoxId", f.chargeBoxId());
+                row.put("energyWh", f.energyWh());
+                row.put("revenueBrl", f.revenueBrl().setScale(2, RoundingMode.HALF_UP).toPlainString());
+                row.put("completedAt", f.completedAt().toString());
+                return MAPPER.writeValueAsString(row);
+            })
             .collect(Collectors.joining("\n"));
     }
 }

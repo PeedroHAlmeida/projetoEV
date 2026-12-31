@@ -1,4 +1,4 @@
-const API_BASE = window.PROJETO_EV_API_BASE || '/steve/api/v1';
+const API_BASE = window.PROJETO_EV_API_BASE || '/api/v1';
 
 const state = {
   accessToken: sessionStorage.getItem('pev_access_token') || '',
@@ -152,10 +152,29 @@ document.getElementById('topup-form').addEventListener('submit', async (e) => {
   }
 });
 
-document.getElementById('receipt-form').addEventListener('submit', (e) => {
+document.getElementById('receipt-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const btn = e.submitter || e.target.querySelector('button[type="submit"]');
   const tx = document.getElementById('receipt-tx').value;
-  window.open(`${API_BASE}/me/receipts/${encodeURIComponent(tx)}/pdf`, '_blank', 'noopener');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/me/receipts/${encodeURIComponent(tx)}/pdf`, {
+      headers: state.accessToken ? { Authorization: `Bearer ${state.accessToken}` } : {}
+    });
+    if (!res.ok) throw new Error(`Falha ao baixar recibo (HTTP ${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `recibo-${tx}.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showBanner(`Recibo #${tx} baixado com sucesso.`);
+  } catch (err) {
+    showBanner(err.message, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 document.getElementById('btn-export-data').addEventListener('click', async () => {

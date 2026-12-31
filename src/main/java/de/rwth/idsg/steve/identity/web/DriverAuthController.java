@@ -19,6 +19,8 @@
 package de.rwth.idsg.steve.identity.web;
 
 import de.rwth.idsg.steve.identity.DriverAuthService;
+import de.rwth.idsg.steve.identity.InMemoryRateLimiter;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -31,10 +33,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 
 /**
- * Public driver authentication REST endpoints (/api/v1/auth/**) (C-02).
+ * Public driver authentication REST endpoints (/api/v1/auth/**) with per-IP rate limiting (C-02 / AUD-004).
  */
 @RestController
 @RequestMapping(value = "/api/v1/auth", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -42,6 +46,7 @@ import java.util.Map;
 public class DriverAuthController {
 
     private final DriverAuthService authService;
+    private final InMemoryRateLimiter rateLimiter = new InMemoryRateLimiter(15, Duration.ofMinutes(1), Clock.systemUTC());
 
     public record RegisterRequest(@NotBlank @Email String email, @NotBlank String password) {
     }
@@ -62,7 +67,12 @@ public class DriverAuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<Map<String, Object>> register(@Valid @RequestBody RegisterRequest req) {
+    public ResponseEntity<Map<String, Object>> register(
+            HttpServletRequest request,
+            @Valid @RequestBody RegisterRequest req) {
+        if (!rateLimiter.tryAcquire("reg:" + clientKey(request))) {
+            return tooManyRequests();
+        }
         var result = authService.register(req.email(), req.password(), 1L);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
             "accountId", result.accountId(),
@@ -77,7 +87,12 @@ public class DriverAuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<DriverAuthService.TokenPair> login(@Valid @RequestBody LoginRequest req) {
+    public ResponseEntity<?> login(
+            HttpServletRequest request,
+            @Valid @RequestBody LoginRequest req) {
+        if (!rateLimiter.tryAcquire("login:" + clientKey(request))) {
+            return tooManyRequests();
+        }
         return ResponseEntity.ok(authService.login(req.email(), req.password()));
     }
 
@@ -93,10 +108,26 @@ public class DriverAuthController {
     }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<Map<String, String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest req) {
+    public ResponseEntity<?> forgotPassword(
+            HttpServletRequest request,
+            @Valid @RequestBody ForgotPasswordRequest req) {
+        if (!rateLimiter.tryAcquire("forgot:" + clientKey(request))) {
+            return tooManyRequests();
+        }
         authService.requestPasswordReset(req.email());
         return ResponseEntity.ok(Map.of(
             "message", "Se o e-mail estiver cadastrado, enviaremos instruções para redefinição de senha."
+        ));
+    }
+
+    private static String clientKey(HttpServletRequest request) {
+        return request == null || request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
+    }
+
+    private static ResponseEntity<Map<String, Object>> tooManyRequests() {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+            "status", 429,
+            "message", "Muitas tentativas em sequência. Aguarde um minuto e tente novamente."
         ));
     }
 

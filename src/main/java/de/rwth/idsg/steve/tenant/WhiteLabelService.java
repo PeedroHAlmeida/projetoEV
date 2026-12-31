@@ -18,16 +18,20 @@
  */
 package de.rwth.idsg.steve.tenant;
 
+import de.rwth.idsg.steve.SteveException;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
- * Per-tenant white-label branding configuration (brand name, domain, logo, CSS color tokens) (D-23).
+ * Per-tenant white-label branding configuration with strict hex color validation against CSS injection (D-23 / AUD-011).
  */
 @Service
 public class WhiteLabelService {
+
+    private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
     public record BrandTheme(
         long tenantId,
@@ -37,6 +41,15 @@ public class WhiteLabelService {
         String primaryColor,
         String accentColor
     ) {
+        public BrandTheme {
+            if (primaryColor == null || !HEX_COLOR.matcher(primaryColor).matches()) {
+                throw new SteveException.BadRequest("Cor primária inválida. Utilize formato hexadecimal #RRGGBB.");
+            }
+            if (accentColor == null || !HEX_COLOR.matcher(accentColor).matches()) {
+                throw new SteveException.BadRequest("Cor de destaque inválida. Utilize formato hexadecimal #RRGGBB.");
+            }
+        }
+
         public String toCssVariables() {
             return ":root { --brand-primary: " + primaryColor + "; --brand-accent: " + accentColor + "; }";
         }
