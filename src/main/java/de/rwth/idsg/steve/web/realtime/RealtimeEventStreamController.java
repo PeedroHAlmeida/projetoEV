@@ -24,8 +24,8 @@ import de.rwth.idsg.steve.service.notification.OcppStationAvailabilityChanged;
 import de.rwth.idsg.steve.service.notification.OcppTransactionFinalized;
 import de.rwth.idsg.steve.service.notification.ReservationChanged;
 import de.rwth.idsg.steve.tenant.TenantContext;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
@@ -39,14 +39,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Browser-facing Server-Sent Events (SSE) stream for live station and session updates (D-14 / AUD-005).
+ * Browser-facing Server-Sent Events (SSE) stream for live station and session updates (D-14 / AUD-005 / AF-004).
  *
  * <p>Strictly isolated by {@link TenantContext#getTenantId()} with finite timeout (5 min)
  * and per-tenant subscriber cap to prevent cross-tenant leakage and connection exhaustion DoS.</p>
  */
 @RestController
 @RequestMapping("/api/v1/realtime")
-@RequiredArgsConstructor
 public class RealtimeEventStreamController {
 
     public static final long SSE_TIMEOUT_MS = 300_000L; // 5 minutes
@@ -54,6 +53,11 @@ public class RealtimeEventStreamController {
 
     private final ObjectProvider<OcppTenantResolver> tenantResolverProvider;
     private final Map<Long, Set<SseEmitter>> emittersByTenant = new ConcurrentHashMap<>();
+
+    @Autowired
+    public RealtimeEventStreamController(ObjectProvider<OcppTenantResolver> tenantResolverProvider) {
+        this.tenantResolverProvider = tenantResolverProvider;
+    }
 
     public RealtimeEventStreamController() {
         this.tenantResolverProvider = null;

@@ -18,6 +18,7 @@
  */
 package de.rwth.idsg.steve.identity;
 
+import de.rwth.idsg.steve.tenant.TenantContext;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -28,11 +29,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Helper to resolve the currently authenticated principal from Spring Security context (C-01).
+ * Helper to resolve the currently authenticated principal from Spring Security context (C-01 / AF-004).
  */
 public final class CurrentUser {
 
-    public static final long DEFAULT_TENANT_ID = 1L;
+    public static final long DEFAULT_TENANT_ID = TenantContext.DEFAULT_TENANT_ID;
 
     private CurrentUser() {
     }
@@ -46,7 +47,11 @@ public final class CurrentUser {
             .map(GrantedAuthority::getAuthority)
             .collect(Collectors.toUnmodifiableSet());
 
-        return Optional.of(new AuthenticatedPrincipal(auth.getName(), roles, DEFAULT_TENANT_ID));
+        long tenantId = (auth.getPrincipal() instanceof DriverJwtService.DriverClaims claims)
+            ? claims.tenantId()
+            : TenantContext.getTenantId();
+
+        return Optional.of(new AuthenticatedPrincipal(auth.getName(), roles, tenantId));
     }
 
     public record AuthenticatedPrincipal(String username, Set<String> roles, long tenantId) {

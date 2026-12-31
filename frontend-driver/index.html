@@ -14,7 +14,10 @@
       <span class="bolt" aria-hidden="true">⚡</span>
       <h1>Projeto EV</h1>
     </div>
-    <button id="btn-logout" class="btn secondary hidden" type="button">Sair</button>
+    <div class="topbar-actions">
+      <a class="btn secondary btn-compact" href="./fleet.html">Portal Frota</a>
+      <button id="btn-logout" class="btn secondary btn-compact hidden" type="button">Sair</button>
+    </div>
   </header>
 
   <main class="container">
@@ -26,16 +29,44 @@
         <label for="login-email">E-mail</label>
         <input id="login-email" name="email" type="email" autocomplete="email" required placeholder="voce@exemplo.com" />
         <label for="login-password">Senha</label>
-        <input id="login-password" name="password" type="password" autocomplete="current-password" required minlength="12" />
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required />
         <button class="btn primary" type="submit">Entrar</button>
       </form>
-      <hr />
+
+      <details class="collapsible" id="verify-panel">
+        <summary>Já recebeu seu código de verificação por e-mail?</summary>
+        <form id="verify-form">
+          <label for="verify-token">Código de verificação</label>
+          <input id="verify-token" name="token" type="text" required placeholder="Cole o código recebido por e-mail" />
+          <button class="btn secondary" type="submit">Confirmar e-mail</button>
+        </form>
+      </details>
+
+      <details class="collapsible" id="forgot-panel">
+        <summary>Esqueci minha senha</summary>
+        <form id="forgot-form">
+          <label for="forgot-email">E-mail cadastrado</label>
+          <input id="forgot-email" name="email" type="email" required placeholder="voce@exemplo.com" />
+          <button class="btn secondary" type="submit">Enviar código de redefinição</button>
+        </form>
+        <form id="reset-form">
+          <label for="reset-token">Código de redefinição</label>
+          <input id="reset-token" name="token" type="text" required placeholder="Cole o código recebido" />
+          <label for="reset-password">Nova senha forte (mín. 12 caracteres, maiúscula, minúscula e número)</label>
+          <input id="reset-password" name="newPassword" type="password" required minlength="12" />
+          <button class="btn primary" type="submit">Redefinir senha</button>
+        </form>
+      </details>
+
+      <hr class="divider" />
+
       <h3>Novo por aqui?</h3>
       <form id="register-form">
         <label for="reg-email">E-mail</label>
         <input id="reg-email" name="email" type="email" required placeholder="motorista@exemplo.com" />
         <label for="reg-password">Crie uma senha forte (mín. 12 caracteres, maiúscula, minúscula e número)</label>
-        <input id="reg-password" name="password" type="password" required minlength="12" />
+        <input id="reg-password" name="password" type="password" required minlength="12" aria-describedby="reg-password-hint" />
+        <p id="reg-password-hint" class="field-hint" aria-live="polite">Mínimo 12 caracteres com letra maiúscula, minúscula e número.</p>
         <button class="btn secondary" type="submit">Criar conta</button>
       </form>
     </section>
@@ -51,9 +82,9 @@
         <h2>Iniciar recarga por QR Code</h2>
         <form id="start-charge-form">
           <label for="chargebox-id">Código da Estação (QR Code)</label>
-          <input id="chargebox-id" name="chargeBoxId" type="text" required placeholder="Ex.: EV-SP-001" />
+          <input id="chargebox-id" name="chargeBoxId" type="text" required placeholder="Ex.: EV-SP-AC-001" />
           <label for="connector-id">Conector</label>
-          <input id="connector-id" name="connectorId" type="number" min="1" value="1" required />
+          <input id="connector-id" name="connectorId" type="number" min="1" max="99" value="1" required />
           <button class="btn primary" type="submit">Iniciar recarga</button>
         </form>
         <div id="live-session" class="panel-box hidden">
@@ -68,12 +99,13 @@
         <p class="balance">Saldo disponível: <strong id="wallet-balance">R$ 0,00</strong></p>
         <form id="topup-form">
           <label for="topup-amount">Adicionar créditos via Pix (R$)</label>
-          <input id="topup-amount" name="amount" type="number" step="0.01" min="5" value="30.00" required />
+          <input id="topup-amount" name="amount" type="number" step="0.01" min="1" max="10000" value="30.00" required />
           <button class="btn primary" type="submit">Gerar QR Code Pix</button>
         </form>
         <div id="pix-box" class="panel-box hidden">
           <h3>Pix Copia e Cola</h3>
           <code id="pix-code" class="pix-code"></code>
+          <button id="btn-copy-pix" class="btn secondary" type="button">Copiar código Pix</button>
         </div>
         <h3>Últimas movimentações</h3>
         <ul id="wallet-entries" class="list"></ul>
@@ -83,10 +115,10 @@
         <h2>Recibos e Privacidade (LGPD)</h2>
         <form id="receipt-form">
           <label for="receipt-tx">Número da transação para baixar PDF</label>
-          <input id="receipt-tx" type="number" min="1" required placeholder="Ex.: 501" />
+          <input id="receipt-tx" type="number" min="1" required placeholder="Ex.: 1001" />
           <button class="btn primary" type="submit">Baixar Recibo PDF</button>
         </form>
-        <hr />
+        <hr class="divider" />
         <div class="lgpd-actions">
           <button id="btn-export-data" class="btn secondary" type="button">Exportar meus dados (LGPD)</button>
           <button id="btn-delete-account" class="btn danger" type="button">Solicitar anonimização da conta</button>

@@ -69,6 +69,21 @@ public class LocationRepositoryImpl implements LocationRepository {
     }
 
     @Override
+    public List<OperatorDto> findOperatorsPage(long tenantId, int offset, int limit) {
+        return ctx.selectFrom(OPERATOR)
+            .where(OPERATOR.TENANT_ID.eq(tenantId))
+            .orderBy(OPERATOR.OPERATOR_ID.asc())
+            .limit(Math.max(1, limit))
+            .offset(Math.max(0, offset))
+            .fetch(this::mapOperator);
+    }
+
+    @Override
+    public long countOperators(long tenantId) {
+        return ctx.fetchCount(OPERATOR, OPERATOR.TENANT_ID.eq(tenantId));
+    }
+
+    @Override
     public Optional<OperatorDto> findOperatorById(long operatorId) {
         return ctx.selectFrom(OPERATOR)
             .where(OPERATOR.OPERATOR_ID.eq(operatorId))
@@ -122,6 +137,21 @@ public class LocationRepositoryImpl implements LocationRepository {
             .where(LOCATION.TENANT_ID.eq(tenantId))
             .orderBy(LOCATION.LOCATION_ID.asc())
             .fetch(this::mapLocation);
+    }
+
+    @Override
+    public List<LocationDto> findLocationsPage(long tenantId, int offset, int limit) {
+        return ctx.selectFrom(LOCATION)
+            .where(LOCATION.TENANT_ID.eq(tenantId))
+            .orderBy(LOCATION.LOCATION_ID.asc())
+            .limit(Math.max(1, limit))
+            .offset(Math.max(0, offset))
+            .fetch(this::mapLocation);
+    }
+
+    @Override
+    public long countLocations(long tenantId) {
+        return ctx.fetchCount(LOCATION, LOCATION.TENANT_ID.eq(tenantId));
     }
 
     @Override

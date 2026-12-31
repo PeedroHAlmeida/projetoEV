@@ -29,12 +29,13 @@
 <!DOCTYPE html>
 <html lang="${pageContext.response.locale.toLanguageTag()}">
 <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="${ctxPath}/static/images/favicon.ico" type="image/x-icon" />
     <link rel="shortcut icon" href="${ctxPath}/static/images/favicon.ico" type="image/x-icon" />
     <link rel="stylesheet" type="text/css" href="${ctxPath}/static/css/style.css">
     <link rel="stylesheet" type="text/css" href="${ctxPath}/static/css/jquery-ui.min.css">
     <link rel="stylesheet" type="text/css" href="${ctxPath}/static/css/jquery-ui-timepicker-addon.min.css">
-    <script type="text/javascript" src="${ctxPath}/static/js/jquery-2.0.3.min.js" ></script>
+    <script type="text/javascript" src="${ctxPath}/static/js/jquery-3.7.1.min.js" ></script>
     <script type="text/javascript" src="${ctxPath}/static/js/jquery-ui.min.js" ></script>
     <script type="text/javascript" src="${ctxPath}/static/js/jquery-ui-timepicker-addon.min.js" ></script>
     <script type="text/javascript" src="${ctxPath}/static/js/script.js" ></script>

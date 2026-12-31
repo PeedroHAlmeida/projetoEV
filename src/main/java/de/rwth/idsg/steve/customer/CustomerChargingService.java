@@ -61,6 +61,12 @@ public class CustomerChargingService {
     }
 
     public SessionHandle requestStart(long customerId, String chargeBoxId, int connectorId) {
+        if (chargeBoxId == null || chargeBoxId.isBlank()) {
+            throw new SteveException.BadRequest("Informe o identificador da estação de recarga.");
+        }
+        if (connectorId < 1) {
+            throw new SteveException.BadRequest("O número do conector deve ser maior ou igual a 1.");
+        }
         if (!walletService.hasSufficientBalance(customerId, DEFAULT_MIN_START_BALANCE)) {
             throw new SteveException.BadRequest(
                 "Saldo insuficiente na carteira. Adicione créditos para iniciar a recarga."
@@ -75,9 +81,9 @@ public class CustomerChargingService {
 
     public UUID requestStop(long customerId, int transactionId) {
         Record rec = dsl.fetchOne(
-            "SELECT ts.transaction_pk, c.charge_box_id "
+            "SELECT ts.transaction_pk, e.charge_box_id "
                 + "FROM transaction_start ts "
-                + "JOIN connector c ON c.connector_pk = ts.connector_pk "
+                + "JOIN evse e ON e.evse_pk = ts.evse_pk "
                 + "JOIN ocpp_tag ot ON ot.id_tag = ts.id_tag "
                 + "JOIN user_ocpp_tag uot ON uot.ocpp_tag_pk = ot.ocpp_tag_pk "
                 + "JOIN customer_account ca ON ca.user_pk = uot.user_pk "
@@ -97,9 +103,9 @@ public class CustomerChargingService {
 
     public Optional<LiveSession> current(long customerId) {
         Record rec = dsl.fetchOne(
-            "SELECT ts.transaction_pk, c.charge_box_id, c.connector_id, ts.id_tag, ts.start_timestamp "
+            "SELECT ts.transaction_pk, e.charge_box_id, e.evse_id AS connector_id, ts.id_tag, ts.start_timestamp "
                 + "FROM transaction_start ts "
-                + "JOIN connector c ON c.connector_pk = ts.connector_pk "
+                + "JOIN evse e ON e.evse_pk = ts.evse_pk "
                 + "LEFT JOIN transaction_stop st ON st.transaction_pk = ts.transaction_pk "
                 + "JOIN ocpp_tag ot ON ot.id_tag = ts.id_tag "
                 + "JOIN user_ocpp_tag uot ON uot.ocpp_tag_pk = ot.ocpp_tag_pk "

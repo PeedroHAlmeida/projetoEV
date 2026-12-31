@@ -85,4 +85,11 @@ public class SteveException extends RuntimeException {
             super(message);
         }
     }
+
+    public static class Unauthorized extends SteveException {
+
+        public Unauthorized(String message) {
+            super(message);
+        }
+    }
 }

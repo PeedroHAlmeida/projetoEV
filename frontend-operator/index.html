@@ -24,6 +24,7 @@
         <option value="en">EN</option>
         <option value="es">ES</option>
       </select>
+      <button id="btn-op-logout" type="button" class="btn secondary hidden" data-i18n="btnLogout">Sair</button>
     </div>
   </header>
 
@@ -36,16 +37,40 @@
     </nav>
 
     <section class="content">
+      <div id="global-alert" class="alert hidden" role="status" aria-live="polite"></div>
+
+      <section id="auth-card" class="card auth-card" aria-labelledby="op-auth-title">
+        <h2 id="op-auth-title" data-i18n="authTitle">Autenticação da API do Operador</h2>
+        <p class="muted" data-i18n="authHelp">Informe seu usuário operador e chave de API para consultar locais, relatórios e enviar comandos OCPP.</p>
+        <form id="op-auth-form" class="form-grid">
+          <div>
+            <label for="op-user" data-i18n="authUser">Usuário operador</label>
+            <input id="op-user" type="text" required autocomplete="username" placeholder="admin" />
+          </div>
+          <div>
+            <label for="op-secret" data-i18n="authSecret">Chave de API</label>
+            <input id="op-secret" type="password" required autocomplete="current-password" placeholder="Chave de API" />
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn" data-i18n="authSubmit">Conectar ao CSMS</button>
+          </div>
+        </form>
+      </section>
+
       <div id="view-dashboard" class="view">
         <h2 data-i18n="navDashboard">Visão Geral</h2>
         <div class="kpi-grid">
           <article class="kpi">
             <span data-i18n="kpiRealtime">Stream SSE</span>
-            <strong id="sse-status">Conectando...</strong>
+            <strong id="sse-status" class="status-warn">Desconectado</strong>
           </article>
           <article class="kpi">
             <span data-i18n="kpiLocations">Locais Ativos</span>
             <strong id="kpi-locations">—</strong>
+          </article>
+          <article class="kpi">
+            <span data-i18n="kpiStations">Estações OCPP</span>
+            <strong id="kpi-stations">—</strong>
           </article>
           <article class="kpi">
             <span data-i18n="kpiTenant">Tenant Selecionado</span>
@@ -58,25 +83,48 @@
         <h2 data-i18n="navStations">Console OCPP</h2>
         <form id="ocpp-reset-form" class="card">
           <label for="op-cbid">ChargeBox ID</label>
-          <input id="op-cbid" type="text" required placeholder="EV-SP-001" />
-          <label for="op-type">Tipo de Reset</label>
+          <input id="op-cbid" type="text" required placeholder="EV-SP-AC-001" />
+          <label for="op-type" data-i18n="resetTypeLabel">Tipo de Reset</label>
           <select id="op-type">
-            <option value="SOFT">Soft Reset</option>
-            <option value="HARD">Hard Reset</option>
+            <option value="Soft">Soft Reset</option>
+            <option value="Hard">Hard Reset</option>
           </select>
-          <button type="submit" class="btn">Enviar comando OCPP</button>
+          <button type="submit" class="btn" data-i18n="sendCommand">Enviar comando OCPP</button>
         </form>
-        <p id="op-feedback" role="status" aria-live="polite"></p>
+        <div id="op-feedback" class="alert hidden" role="status" aria-live="polite"></div>
       </div>
 
       <div id="view-locations" class="view hidden">
         <h2 data-i18n="navLocations">Locais &amp; Tarifas</h2>
-        <ul id="locations-list" class="list"></ul>
+        <div class="card">
+          <label for="location-search" data-i18n="searchLocations">Filtrar locais por nome</label>
+          <input id="location-search" type="search" placeholder="Digite o nome do local..." />
+        </div>
+        <ul id="locations-list" class="list">
+          <li class="muted" data-i18n="locationsEmpty">Conecte-se ao CSMS para listar os locais ativos.</li>
+        </ul>
       </div>
 
       <div id="view-sla" class="view hidden">
         <h2 data-i18n="navSla">SLA &amp; Tempo Real</h2>
-        <ul id="sse-feed" class="list" aria-live="polite"></ul>
+        <div class="card">
+          <div class="toolbar">
+            <h3 data-i18n="slaReportTitle">Resumo Operacional (Últimos 30 dias)</h3>
+            <button id="btn-refresh-sla" type="button" class="btn secondary" data-i18n="btnRefresh">Atualizar</button>
+          </div>
+          <ul id="sla-summary-list" class="list">
+            <li class="muted" data-i18n="slaEmpty">Conecte-se ao CSMS para carregar o resumo operacional.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="toolbar">
+            <h3 data-i18n="liveEventsTitle">Eventos em Tempo Real (SSE)</h3>
+            <button id="btn-reconnect-sse" type="button" class="btn secondary" data-i18n="btnReconnect">Reconectar SSE</button>
+          </div>
+          <ul id="sse-feed" class="list" aria-live="polite">
+            <li class="muted" data-i18n="sseEmpty">Aguardando eventos das estações...</li>
+          </ul>
+        </div>
       </div>
     </section>
   </main>

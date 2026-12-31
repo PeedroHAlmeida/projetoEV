@@ -81,11 +81,23 @@ public class WebUserService implements UserDetailsManager {
 
     @EventListener
     public void afterStart(ContextRefreshedEvent event) {
+        var headerVal = steveProperties.getAuth().getWebApiSecret();
+
         if (this.hasUserWithAuthority("ADMIN")) {
+            // AF-016: If webapi.value is configured (e.g., dev profile) and admin has NULL api_password,
+            // provision it once without ever overwriting an already-configured or rotated API credential.
+            if (StringUtils.isNotBlank(headerVal)) {
+                String adminUsername = steveProperties.getAuth().getUsername();
+                WebUserRecord existing = StringUtils.isBlank(adminUsername)
+                    ? null
+                    : webUserRepository.loadUserByUsername(adminUsername);
+                if (existing != null && StringUtils.isBlank(existing.getApiPassword())) {
+                    webUserRepository.updateApiPassword(adminUsername, passwordEncoder.encode(headerVal));
+                    invalidateApiCache(adminUsername);
+                }
+            }
             return;
         }
-
-        var headerVal = steveProperties.getAuth().getWebApiSecret();
 
         var encodedApiPassword = StringUtils.isBlank(headerVal)
             ? null

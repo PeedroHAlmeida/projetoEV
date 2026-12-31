@@ -215,44 +215,56 @@ textarea {
 }
 #add_space { padding-top: 20px; }
 .add-margin-bottom { margin-bottom: 20px; }
-/*************** top menu navigation div ***************/
+/*************** top menu navigation div (AF-017 / AF-025) ***************/
 ul.navigation {
 	color: #ccc;
-	margin:0;
-	position:relative;
-	float:right;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-items: center;
 }
 ul.navigation li {
-	display:inline;
-	margin:0;
-	padding:0;
-	float:left;
-	position:relative;
+	display: block;
+	margin: 0;
+	padding: 0;
+	position: relative;
 }
 
 ul.navigation li a {
-	padding-left:10px;
-	padding-right:10px;
+	padding-left: 8px;
+	padding-right: 8px;
 	line-height: 35px;
-	text-decoration:none;
-	display:inline-block;
+	font-size: 11px;
+	text-decoration: none;
+	display: inline-block;
+	white-space: nowrap;
 	cursor: pointer;
 }
 ul.navigation li a:link, ul.navigation li a:visited { color:#CCC; }
 ul.navigation li a:hover, ul.navigation li a:active { color:#fff; }
-ul.navigation li:hover > ul {
+ul.navigation li:hover > ul,
+ul.navigation li:focus-within > ul {
 	visibility:visible;
 	opacity:1;
 }
 ul.navigation ul {
 	list-style: none;
     margin: 0;
-    padding: 0;    
+    padding: 4px 0;
     visibility:hidden;
     opacity:0;
     position: absolute;
+    left: 0;
+    top: 100%;
+    min-width: 220px;
     z-index: 99999;
-    text-align: center;
+    text-align: left;
+    background: #000;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 ul.navigation ul li {
 	background:#000;
@@ -260,9 +272,11 @@ ul.navigation ul li {
 }
 ul.navigation ul li a {
 	text-decoration:none;
-	display:inline-block;
+	display:block;
     width:100%;
-    padding: 0;
+    padding: 0 12px;
+    box-sizing: border-box;
+    white-space: nowrap;
 }
 /*************** fin ***************/
 .left-menu {
@@ -330,25 +344,68 @@ ul.navigation ul li a {
 	background: #71797d;
 }
 .top-menu {
-	height: 35px;
+	min-height: 35px;
+	height: auto;
 	border-radius: 0;
 	background: #000;
+	position: relative;
+	z-index: 1000;
 }
 .container {
-	width: 80%;
+	width: min(94%, 1320px);
 	margin-right: auto;
 	margin-left: auto;
 	*zoom: 1;
 }
 .content {
 	position: relative;
-	width: 80%;
+	width: min(94%, 1320px);
 	border: 1px solid #CCC;
 	border-radius: 4px;
 	background: #fff;
 	margin: 12px auto;
 	padding: 12px;
-/* 	overflow: auto; so the size of the wrapper is always the size of the longest content */
+	box-sizing: border-box;
+	overflow-x: auto;
+}
+.table-responsive {
+	width: 100%;
+	overflow-x: auto;
+}
+.commercial-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+	gap: 12px;
+	margin: 12px 0 20px;
+}
+.commercial-card {
+	background: #f7f9fa;
+	border: 1px solid #d0d7de;
+	border-radius: 4px;
+	padding: 12px 14px;
+}
+.commercial-card h3 {
+	margin: 0 0 6px;
+	font-size: 12px;
+	color: #504f50;
+	font-weight: bold;
+}
+.commercial-metric {
+	font-size: 20px;
+	font-weight: bold;
+	color: #397079;
+}
+.commercial-sub {
+	display: block;
+	margin-top: 4px;
+	color: #5c5c5c;
+	font-size: 11px;
+}
+@media (max-width: 768px) {
+	.left-menu { float: none; width: 100%; margin-bottom: 12px; }
+	.op-content, .op15-content, .op16-content, .right-content { margin-left: 0; border-left: 0; padding-left: 0; }
+	ul.navigation { justify-content: flex-start; }
+	table.res { table-layout: auto; }
 }
 .submit-button {
 	margin-top: 20px;

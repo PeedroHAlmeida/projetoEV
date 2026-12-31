@@ -19,7 +19,11 @@
 package de.rwth.idsg.steve.report;
 
 import de.rwth.idsg.steve.SteveException;
+import de.rwth.idsg.steve.tenant.TenantContext;
+import jooq.steve.db.tables.ChargingSessionCharge;
 import lombok.RequiredArgsConstructor;
+import org.joda.time.DateTime;
+import org.joda.time.DateTimeZone;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Service;
 
@@ -36,11 +40,14 @@ import static jooq.steve.db.Tables.LOCATION;
 import static jooq.steve.db.Tables.TRANSACTION_ENERGY;
 import static jooq.steve.db.Tables.TRANSACTION_START;
 import static org.jooq.impl.DSL.count;
+import static org.jooq.impl.DSL.max;
+import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.sum;
 
 /**
- * Read-only operational and financial reporting service (D-09).
- * Includes period range validation (max 366 days) and CSV/Excel Formula Injection protection.
+ * Read-only operational and financial reporting service (D-09 / AF-007).
+ * Includes period range validation (max 366 days), SQL date + tenant filtering,
+ * latest-revision deduplication, and CSV/Excel Formula Injection protection.
  */
 @Service
 @RequiredArgsConstructor
@@ -53,6 +60,11 @@ public class OperationalReportService {
 
     public List<LocationSummaryRow> summarizeByLocation(Instant from, Instant to) {
         validateRange(from, to);
+
+        long tenantId = TenantContext.getTenantId();
+        DateTime fromDt = new DateTime(from.toEpochMilli(), DateTimeZone.UTC);
+        DateTime toDt = new DateTime(to.toEpochMilli(), DateTimeZone.UTC);
+        ChargingSessionCharge cscLatest = CHARGING_SESSION_CHARGE.as("csc_latest");
 
         return ctx.select(
                 LOCATION.LOCATION_ID,
@@ -69,6 +81,15 @@ public class OperationalReportService {
             .join(LOCATION).on(LOCATION.LOCATION_ID.eq(CHARGE_BOX_LOCATION.LOCATION_ID))
             .where(CHARGING_SESSION_CHARGE.STATUS.cast(String.class).eq("CALCULATED"))
             .and(TRANSACTION_ENERGY.ENERGY_WH.isNotNull())
+            .and(LOCATION.TENANT_ID.eq(tenantId))
+            .and(CHARGING_SESSION_CHARGE.TENANT_ID.eq(tenantId))
+            .and(TRANSACTION_START.START_TIMESTAMP.ge(fromDt))
+            .and(TRANSACTION_START.START_TIMESTAMP.lt(toDt))
+            .and(CHARGING_SESSION_CHARGE.REVISION.eq(
+                select(max(cscLatest.REVISION))
+                    .from(cscLatest)
+                    .where(cscLatest.TRANSACTION_PK.eq(CHARGING_SESSION_CHARGE.TRANSACTION_PK))
+            ))
             .groupBy(LOCATION.LOCATION_ID, LOCATION.NAME)
             .orderBy(LOCATION.NAME.asc())
             .fetch(r -> {

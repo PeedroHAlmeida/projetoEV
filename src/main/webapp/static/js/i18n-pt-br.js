@@ -16,19 +16,29 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+/* AF-021: Safe pt-BR UI translation restricted to structural UI elements (never mutates user data cells in tbody td). */
 (function () {
-  const DICT = {
+  const EXACT_DICT = {
     'Charge Points': 'Estações de Recarga',
     'Charge Point Overview': 'Visão Geral das Estações',
+    'Unknown Charge Points': 'Estações Desconhecidas',
     'ChargeBox ID': 'ID da Estação',
     'ChargeBox ID:': 'ID da Estação:',
+    'ChargeBox PK:': 'ID Interno (PK):',
     'Description': 'Descrição',
     'Description:': 'Descrição:',
     'Note': 'Observação',
     'Note:': 'Observação:',
     'OCPP Protocol': 'Protocolo OCPP',
+    'Ocpp Version:': 'Versão OCPP:',
     'Last Heartbeat': 'Último Heartbeat',
     'Heartbeat Period': 'Período de Heartbeat',
+    'Heartbeat Period:': 'Período de Heartbeat:',
+    'Registration status': 'Status de Registro',
+    'Registration status:': 'Status de Registro:',
+    'Security Profile': 'Perfil de Segurança',
+    'Security Profile:': 'Perfil de Segurança:',
+    'Address': 'Endereço',
     'OCPP Tags': 'Tags OCPP / RFID',
     'OCPP Tag Overview': 'Visão Geral das Tags OCPP',
     'ID Tag': 'ID da Tag',
@@ -41,13 +51,23 @@
     'Users': 'Usuários / Motoristas',
     'User Overview': 'Visão Geral de Usuários',
     'User ID': 'ID do Usuário',
+    'User ID:': 'ID do Usuário:',
+    'Ocpp ID Tag Relationship': 'Relacionamento de Tag OCPP',
+    'Ocpp ID Tag Relationship:': 'Relacionamento de Tag OCPP:',
+    'Notifications': 'Notificações',
     'Name': 'Nome',
+    'Name:': 'Nome:',
+    'First name': 'Nome',
     'First Name:': 'Nome:',
+    'First name:': 'Nome:',
+    'Last name': 'Sobrenome',
     'Last Name:': 'Sobrenome:',
+    'Last name:': 'Sobrenome:',
     'Phone': 'Telefone',
     'Phone:': 'Telefone:',
     'E-Mail': 'E-mail',
     'E-Mail:': 'E-mail:',
+    'E-mail:': 'E-mail:',
     'Charging Profiles': 'Perfis de Carga',
     'Charging Profile Overview': 'Visão Geral dos Perfis de Carga',
     'Reservations': 'Reservas',
@@ -60,6 +80,15 @@
     'Transactions': 'Transações',
     'Transaction Overview': 'Visão Geral de Transações',
     'Transaction ID': 'ID da Transação',
+    'Transaction ID:': 'ID da Transação:',
+    'Transaction Type': 'Tipo de Transação',
+    'Transaction Type:': 'Tipo de Transação:',
+    'Period Type': 'Período',
+    'Period Type:': 'Período:',
+    'From': 'De',
+    'From:': 'De:',
+    'To': 'Até',
+    'To:': 'Até:',
     'Start Value': 'Medidor Inicial',
     'Stop Value': 'Medidor Final',
     'Stop Reason': 'Motivo da Parada',
@@ -68,8 +97,11 @@
     'Add': 'Adicionar',
     'Update': 'Atualizar',
     'Delete': 'Excluir',
+    'Stop': 'Encerrar',
     'Back to Overview': 'Voltar para Visão Geral',
     'Return as CSV?': 'Exportar como CSV?',
+    'Get as CSV?': 'Exportar como CSV?',
+    'Get as CSV?:': 'Exportar como CSV?:',
     'Settings': 'Configurações',
     'OCPP Settings': 'Configurações OCPP',
     'Mail Notification Settings': 'Configurações de Notificação por E-mail',
@@ -101,23 +133,53 @@
     'Active': 'Ativas',
     'Stopped': 'Encerradas',
     'Today': 'Hoje',
+    'Yesterday': 'Ontem',
+    'Earlier': 'Anteriores',
     'Last 10 days': 'Últimos 10 dias',
     'Last 30 days': 'Últimos 30 dias',
     'Last 90 days': 'Últimos 90 dias',
     'From/To': 'De/Até'
   };
 
-  function translateTextNode(node) {
+  const PHRASE_REPLACEMENTS = [
+    ['Error while trying to add a charge point:', 'Erro ao tentar cadastrar estação de recarga:'],
+    ['Error while trying to update a charge point:', 'Erro ao tentar atualizar estação de recarga:'],
+    ['Error while trying to add a user:', 'Erro ao tentar cadastrar usuário:'],
+    ['Error while trying to update a user:', 'Erro ao tentar atualizar usuário:'],
+    ['ChargeBox ID is required', 'O ID da Estação (ChargeBox ID) é obrigatório'],
+    ['ChargeBox ID violates the configured pattern', 'O ID da Estação contém caracteres inválidos ou viola o padrão permitido'],
+    ['Not a valid e-mail address', 'Informe um endereço de e-mail válido'],
+    ['Yesterday at ', 'Ontem às '],
+    ['Today at ', 'Hoje às ']
+  ];
+
+  // Structural elements safe to translate (excludes tbody data cells to protect literal user data)
+  const SAFE_SELECTOR = 'h1, h2, h3, h4, th, label, section span, option, .error, .info, .warning, .tileWrapper a, table.userInput td:first-child, table.userInputFullPage td:first-child';
+
+  function translateTextNode(node, allowPhraseReplace) {
     const raw = node.nodeValue;
     if (!raw) return;
     const trimmed = raw.trim();
-    if (trimmed && Object.prototype.hasOwnProperty.call(DICT, trimmed)) {
-      node.nodeValue = raw.replace(trimmed, DICT[trimmed]);
+    if (!trimmed) return;
+    if (Object.prototype.hasOwnProperty.call(EXACT_DICT, trimmed)) {
+      node.nodeValue = raw.replace(trimmed, EXACT_DICT[trimmed]);
+      return;
+    }
+    if (allowPhraseReplace) {
+      let updated = raw;
+      for (const [en, pt] of PHRASE_REPLACEMENTS) {
+        if (updated.includes(en)) {
+          updated = updated.split(en).join(pt);
+        }
+      }
+      if (updated !== raw) {
+        node.nodeValue = updated;
+      }
     }
   }
 
-  function translateDom() {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  function translateElementTree(el, allowPhraseReplace) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const nodes = [];
     while (walker.nextNode()) {
       const parent = walker.currentNode.parentElement;
@@ -125,11 +187,34 @@
         nodes.push(walker.currentNode);
       }
     }
-    nodes.forEach(translateTextNode);
+    nodes.forEach((n) => translateTextNode(n, allowPhraseReplace));
+  }
 
-    document.querySelectorAll('input[type="submit"], input[type="button"], button').forEach((el) => {
-      if (el.value && DICT[el.value.trim()]) {
-        el.value = DICT[el.value.trim()];
+  function translateDom() {
+    document.querySelectorAll(SAFE_SELECTOR).forEach((el) => {
+      const isAlert = el.classList && (el.classList.contains('error') || el.classList.contains('info') || el.classList.contains('warning'));
+      translateElementTree(el, isAlert);
+    });
+
+    // Translate relative dates ("Yesterday at ...", "Today at ...") in table cells without touching user names
+    document.querySelectorAll('table.res tbody td').forEach((td) => {
+      const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const raw = walker.currentNode.nodeValue;
+        if (raw && (raw.includes('Yesterday at ') || raw.includes('Today at '))) {
+          walker.currentNode.nodeValue = raw
+            .replace('Yesterday at ', 'Ontem às ')
+            .replace('Today at ', 'Hoje às ');
+        }
+      }
+    });
+
+    // Translate button labels safely (preserve named submit controls that Spring MVC binds by param value)
+    document.querySelectorAll('input[type="submit"]:not([name]), input[type="button"]:not([name]), button').forEach((el) => {
+      if (el.tagName === 'INPUT' && el.value && EXACT_DICT[el.value.trim()]) {
+        el.value = EXACT_DICT[el.value.trim()];
+      } else if (el.tagName === 'BUTTON' && el.textContent && EXACT_DICT[el.textContent.trim()]) {
+        el.textContent = EXACT_DICT[el.textContent.trim()];
       }
     });
   }

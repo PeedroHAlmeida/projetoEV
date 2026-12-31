@@ -93,7 +93,8 @@ public class PrivacyService {
         export.put("emailVerified", account.get("email_verified", Boolean.class));
         export.put("active", account.get("active", Boolean.class));
         export.put("walletBalanceBrl", walletService.getBalance(customerId).toPlainString());
-        export.put("walletEntries", walletService.listEntries(customerId, 200));
+        // AF-014: Export complete ledger history without arbitrary 200-row cap
+        export.put("walletEntries", walletService.listAllEntries(customerId));
         export.put("consents", consents);
 
         log.info("Exported LGPD data package for customerId={}", customerId);
@@ -126,12 +127,26 @@ public class PrivacyService {
                 + "WHERE customer_id = ? AND revoked = FALSE",
             customerId
         );
+        // AF-015: Consume any pending verification/reset tokens so old email links cannot reactivate account
+        dsl.execute(
+            "UPDATE customer_verification_token SET consumed = TRUE, consumed_at = CURRENT_TIMESTAMP(6) "
+                + "WHERE customer_id = ? AND consumed = FALSE",
+            customerId
+        );
 
         Integer userPk = account.get("user_pk", Integer.class);
         if (userPk != null) {
             dsl.execute(
                 "UPDATE `user` SET first_name = 'Anonimizado', last_name = '', phone = NULL, e_mail = NULL, "
                     + "birth_day = NULL, sex = NULL, note = 'LGPD anonymized' WHERE user_pk = ?",
+                userPk
+            );
+            // AF-015: Block OCPP tags linked exclusively to the anonymized driver so physical/remote charging stops
+            dsl.execute(
+                "UPDATE ocpp_tag ot "
+                    + "JOIN user_ocpp_tag uot ON uot.ocpp_tag_pk = ot.ocpp_tag_pk "
+                    + "SET ot.max_active_transaction_count = 0 "
+                    + "WHERE uot.user_pk = ?",
                 userPk
             );
         }

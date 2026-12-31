@@ -26,9 +26,14 @@ import de.rwth.idsg.steve.identity.DriverJwtService;
 import de.rwth.idsg.steve.payment.PaymentService;
 import de.rwth.idsg.steve.report.ReceiptService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -62,17 +67,37 @@ public class DriverMeRestController {
     private final PrivacyService privacyService;
     private final ReceiptService receiptService;
 
-    public record StartSessionRequest(@NotBlank String chargeBoxId, int connectorId) {
+    public record StartSessionRequest(
+        @NotBlank(message = "Informe o identificador da estação de recarga.")
+        @Size(max = 255)
+        String chargeBoxId,
+        @NotNull(message = "Informe o número do conector.")
+        @Min(value = 1, message = "O conector deve ser maior ou igual a 1.")
+        @Max(value = 99, message = "O conector informado excede o limite permitido.")
+        Integer connectorId
+    ) {
     }
 
     public record TopUpRequest(
-        @NotNull @DecimalMin("1.00") BigDecimal amount,
-        @NotBlank String method,
+        @NotNull(message = "Informe o valor da recarga.")
+        @DecimalMin(value = "1.00", message = "O valor mínimo para recarga é R$ 1,00.")
+        @DecimalMax(value = "10000.00", message = "O valor máximo por recarga é R$ 10.000,00.")
+        @Digits(integer = 5, fraction = 2, message = "Informe um valor monetário com até duas casas decimais.")
+        BigDecimal amount,
+        @NotBlank(message = "Informe o método de pagamento (PIX ou CARD).")
+        String method,
+        @Size(max = 255)
         String cardToken
     ) {
     }
 
-    public record ConsentRequest(@NotBlank String termsVersion, String legalBasis) {
+    public record ConsentRequest(
+        @NotBlank(message = "Informe a versão dos termos.")
+        @Size(max = 64)
+        String termsVersion,
+        @Size(max = 64)
+        String legalBasis
+    ) {
     }
 
     @GetMapping("/wallet")
@@ -115,6 +140,9 @@ public class DriverMeRestController {
     public ResponseEntity<Map<String, Object>> stopSession(
             Authentication auth,
             @PathVariable int transactionId) {
+        if (transactionId < 1) {
+            throw new SteveException.BadRequest("Identificador da transação inválido.");
+        }
         long customerId = extractCustomerId(auth);
         var taskUuid = chargingService.requestStop(customerId, transactionId);
         return ResponseEntity.ok(Map.of("taskUuid", taskUuid.toString(), "status", "PENDING"));
@@ -124,6 +152,9 @@ public class DriverMeRestController {
     public ResponseEntity<ReceiptService.SessionReceipt> getReceipt(
             Authentication auth,
             @PathVariable int transactionPk) {
+        if (transactionPk < 1) {
+            throw new SteveException.BadRequest("Identificador do recibo inválido.");
+        }
         long customerId = extractCustomerId(auth);
         return ResponseEntity.ok(receiptService.getReceiptForCustomer(customerId, transactionPk));
     }
@@ -132,6 +163,9 @@ public class DriverMeRestController {
     public ResponseEntity<byte[]> getReceiptPdf(
             Authentication auth,
             @PathVariable int transactionPk) {
+        if (transactionPk < 1) {
+            throw new SteveException.BadRequest("Identificador do recibo inválido.");
+        }
         long customerId = extractCustomerId(auth);
         var receipt = receiptService.getReceiptForCustomer(customerId, transactionPk);
         byte[] pdf = receiptService.generateReceiptPdf(receipt);

@@ -20,8 +20,10 @@ package de.rwth.idsg.steve.service;
 
 import de.rwth.idsg.steve.service.OrphanTransactionRepository.LastMeterReading;
 import de.rwth.idsg.steve.service.OrphanTransactionRepository.OpenTransactionCandidate;
-import lombok.RequiredArgsConstructor;
+import de.rwth.idsg.steve.service.notification.OcppTransactionFinalized;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -33,11 +35,10 @@ import java.util.Optional;
 
 /**
  * Scheduled detection and idempotent closure of orphan OCPP transactions, plus late-stop
- * reconciliation and late meter-value recalculation bounds (B-05).
+ * reconciliation and late meter-value recalculation bounds (B-05 / AF-003).
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class OrphanTransactionService {
 
     public static final String REASON_MAX_DURATION = "MAX_DURATION";
@@ -45,6 +46,26 @@ public class OrphanTransactionService {
     private final OrphanTransactionRepository repository;
     private final OrphanTransactionProperties properties;
     private final Clock clock;
+    private final ObjectProvider<OcppTransactionFinalizationCoordinator> finalizationCoordinatorProvider;
+
+    @Autowired
+    public OrphanTransactionService(
+            OrphanTransactionRepository repository,
+            OrphanTransactionProperties properties,
+            Clock clock,
+            ObjectProvider<OcppTransactionFinalizationCoordinator> finalizationCoordinatorProvider) {
+        this.repository = repository;
+        this.properties = properties;
+        this.clock = clock;
+        this.finalizationCoordinatorProvider = finalizationCoordinatorProvider;
+    }
+
+    public OrphanTransactionService(
+            OrphanTransactionRepository repository,
+            OrphanTransactionProperties properties,
+            Clock clock) {
+        this(repository, properties, clock, null);
+    }
 
     @Scheduled(fixedDelayString = "${steve.ocpp.orphan-transactions.check-interval-ms:300000}")
     public int closeOrphanTransactions() {
@@ -77,6 +98,15 @@ public class OrphanTransactionService {
                         "Closed orphan transaction automatically: transactionPk={}, chargeBoxId={}, reason={}",
                         candidate.transactionPk(), candidate.chargeBoxId(), REASON_MAX_DURATION
                     );
+                    OcppTransactionFinalizationCoordinator coordinator = finalizationCoordinatorProvider == null
+                        ? null
+                        : finalizationCoordinatorProvider.getIfAvailable();
+                    if (coordinator != null) {
+                        coordinator.publishFinalizedTransaction(
+                            candidate.transactionPk(),
+                            OcppTransactionFinalized.ClosureType.AUTO_ORPHAN
+                        );
+                    }
                 }
             } catch (RuntimeException ex) {
                 log.error(

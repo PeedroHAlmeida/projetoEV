@@ -18,12 +18,12 @@
  */
 package de.rwth.idsg.steve.ocpp.ws;
 
+import de.rwth.idsg.steve.ocpp.OcppSecurityHardeningService;
 import de.rwth.idsg.steve.ocpp.OcppSecurityProfile;
 import de.rwth.idsg.steve.repository.dto.ChargePointRegistration;
 import de.rwth.idsg.steve.service.CertificateValidator;
 import de.rwth.idsg.steve.service.ChargePointService;
 import de.rwth.idsg.steve.web.validation.ChargeBoxIdValidator;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
@@ -51,7 +51,6 @@ import static de.rwth.idsg.steve.utils.StringUtils.getLastBitFromUrl;
  * @since 05.03.2022
  */
 @Slf4j
-@RequiredArgsConstructor
 public class OcppWebSocketHandshakeHandler implements HandshakeHandler {
 
     private final ChargeBoxIdValidator chargeBoxIdValidator;
@@ -60,19 +59,62 @@ public class OcppWebSocketHandshakeHandler implements HandshakeHandler {
     private final ChargePointService chargePointService;
     private final CertificateValidator certificateValidator;
     private final String protocolHeaderFromProxy;
+    private final OcppSecurityHardeningService hardeningService;
+    private final boolean handshakeRateLimitEnabled;
 
     private final BasicAuthenticationConverter converter = new BasicAuthenticationConverter();
+
+    public OcppWebSocketHandshakeHandler(
+            ChargeBoxIdValidator chargeBoxIdValidator,
+            DefaultHandshakeHandler delegate,
+            SubProtocolCapable subProtocolCapable,
+            ChargePointService chargePointService,
+            CertificateValidator certificateValidator,
+            String protocolHeaderFromProxy) {
+        this(chargeBoxIdValidator, delegate, subProtocolCapable, chargePointService,
+            certificateValidator, protocolHeaderFromProxy, null, false);
+    }
+
+    public OcppWebSocketHandshakeHandler(
+            ChargeBoxIdValidator chargeBoxIdValidator,
+            DefaultHandshakeHandler delegate,
+            SubProtocolCapable subProtocolCapable,
+            ChargePointService chargePointService,
+            CertificateValidator certificateValidator,
+            String protocolHeaderFromProxy,
+            OcppSecurityHardeningService hardeningService,
+            boolean handshakeRateLimitEnabled) {
+        this.chargeBoxIdValidator = chargeBoxIdValidator;
+        this.delegate = delegate;
+        this.subProtocolCapable = subProtocolCapable;
+        this.chargePointService = chargePointService;
+        this.certificateValidator = certificateValidator;
+        this.protocolHeaderFromProxy = protocolHeaderFromProxy;
+        this.hardeningService = hardeningService;
+        this.handshakeRateLimitEnabled = handshakeRateLimitEnabled;
+    }
 
     @Override
     public boolean doHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                WebSocketHandler wsHandler, Map<String, Object> attributes) throws HandshakeFailureException {
 
         // -------------------------------------------------------------------------
-        // 1. Check the chargeBoxId
+        // 1. Check the chargeBoxId & optional handshake rate limit (AF-013 / B-08)
         // -------------------------------------------------------------------------
 
         String chargeBoxId = getLastBitFromUrl(request.getURI().getPath());
         log.debug("Extracted chargeBoxId='{}'", chargeBoxId);
+
+        if (handshakeRateLimitEnabled && hardeningService != null) {
+            String remoteIp = request.getRemoteAddress() == null
+                ? "unknown"
+                : request.getRemoteAddress().getAddress().getHostAddress();
+            if (!hardeningService.allowHandshakeAttempt(remoteIp, chargeBoxId)) {
+                log.warn("Rate-limited OCPP WebSocket handshake for chargeBoxId='{}'", chargeBoxId);
+                response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
+                return false;
+            }
+        }
 
         boolean isValid = chargeBoxIdValidator.isValid(chargeBoxId);
         if (!isValid) {

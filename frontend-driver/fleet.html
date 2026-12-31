@@ -12,39 +12,96 @@
       <span aria-hidden="true">🚚</span>
       <h1>Portal do Gestor de Frota</h1>
     </div>
-    <a class="btn secondary" style="width:auto;margin:0;text-decoration:none;" href="./index.html">App Motorista</a>
+    <a class="btn secondary btn-compact" href="./index.html">App Motorista</a>
   </header>
 
   <main class="container">
+    <div id="fleet-banner" class="banner hidden" role="status" aria-live="polite"></div>
+
     <section class="card">
-      <h2>Filtros de Estações, Reservas &amp; Planos</h2>
-      <label for="filter-power">Potência mínima (kW)</label>
-      <input id="filter-power" type="number" min="3" value="22" />
-      <label for="filter-connector">Tipo de Conector</label>
-      <select id="filter-connector" style="width:100%;padding:0.65rem;border-radius:0.5rem;background:#0f172a;color:#f8fafc;border:1px solid #334155;">
-        <option value="ALL">Todos (Tipo 2 / CCS2 / CHAdeMO)</option>
-        <option value="TYPE2">AC Tipo 2</option>
-        <option value="CCS2">DC Rápido CCS2</option>
-      </select>
-      <button id="btn-save-fav" class="btn primary" type="button">Salvar preferências e favoritos</button>
-      <p id="fleet-msg" role="status" aria-live="polite"></p>
+      <h2>Preferências de Estações e Filtros de Frota</h2>
+      <form id="fleet-prefs-form" novalidate>
+        <label for="filter-power">Potência mínima (kW — entre 3 e 350)</label>
+        <input id="filter-power" name="minPowerKw" type="number" min="3" max="350" step="1" value="22" required />
+        <label for="filter-connector">Tipo de Conector</label>
+        <select id="filter-connector" name="connector">
+          <option value="ALL">Todos (Tipo 2 / CCS2 / CHAdeMO)</option>
+          <option value="TYPE2">AC Tipo 2</option>
+          <option value="CCS2">DC Rápido CCS2</option>
+          <option value="CHADEMO">DC CHAdeMO</option>
+        </select>
+        <button id="btn-save-fav" class="btn primary" type="submit">Salvar preferências e favoritos</button>
+      </form>
+      <p id="fleet-msg" class="field-hint" role="status" aria-live="polite"></p>
     </section>
 
     <section class="card">
-      <h2>Centros de Custo &amp; Fatura Consolidada (GESTOR_FROTA)</h2>
+      <h2>Centros de Custo e Fatura Consolidada B2B</h2>
+      <p id="fleet-auth-notice" class="notice">
+        Pré-visualização local de preferências de frota. Faça login no App do Motorista com uma conta corporativa para consultar centros de custo sincronizados.
+      </p>
       <ul id="cost-centers" class="list">
-        <li>LOGISTICA-SP · Limite R$ 5.000,00 · Status: Ativo</li>
-        <li>COMERCIAL-RJ · Limite R$ 2.500,00 · Status: Ativo</li>
+        <li>Nenhum centro de custo corporativo sincronizado nesta sessão.</li>
       </ul>
     </section>
   </main>
 
   <script>
-    document.getElementById('btn-save-fav').addEventListener('click', () => {
-      const power = document.getElementById('filter-power').value;
+    const CONNECTOR_LABELS = {
+      ALL: 'Todos',
+      TYPE2: 'AC Tipo 2',
+      CCS2: 'DC Rápido CCS2',
+      CHADEMO: 'DC CHAdeMO'
+    };
+
+    function showFleetBanner(msg, isError) {
+      const el = document.getElementById('fleet-banner');
+      el.textContent = msg;
+      el.classList.toggle('error', Boolean(isError));
+      el.classList.remove('hidden');
+    }
+
+    (function hydrateSavedPrefs() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('pev_driver_prefs') || 'null');
+        if (saved && Number.isFinite(saved.minPowerKw) && saved.minPowerKw >= 3 && saved.minPowerKw <= 350) {
+          document.getElementById('filter-power').value = String(saved.minPowerKw);
+        }
+        if (saved && CONNECTOR_LABELS[saved.connector]) {
+          document.getElementById('filter-connector').value = saved.connector;
+        }
+      } catch {
+        // Ignore corrupted local preference
+      }
+    })();
+
+    document.getElementById('fleet-prefs-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const rawPower = document.getElementById('filter-power').value.trim();
+      const power = Number(rawPower);
       const conn = document.getElementById('filter-connector').value;
-      localStorage.setItem('pev_driver_prefs', JSON.stringify({ minPowerKw: Number(power), connector: conn }));
-      document.getElementById('fleet-msg').textContent = `Preferências salvas: mínimo ${power} kW (${conn}).`;
+
+      if (!rawPower || !Number.isFinite(power) || power < 3 || power > 350) {
+        const msg = 'Informe uma potência mínima válida entre 3 kW e 350 kW.';
+        document.getElementById('fleet-msg').textContent = msg;
+        document.getElementById('fleet-msg').className = 'field-hint hint-error';
+        showFleetBanner(msg, true);
+        return;
+      }
+
+      if (!CONNECTOR_LABELS[conn]) {
+        const msg = 'Selecione um tipo de conector válido.';
+        document.getElementById('fleet-msg').textContent = msg;
+        document.getElementById('fleet-msg').className = 'field-hint hint-error';
+        showFleetBanner(msg, true);
+        return;
+      }
+
+      localStorage.setItem('pev_driver_prefs', JSON.stringify({ minPowerKw: power, connector: conn }));
+      const okMsg = `Preferências locais salvas: mínimo ${power} kW (${CONNECTOR_LABELS[conn]}).`;
+      document.getElementById('fleet-msg').textContent = okMsg;
+      document.getElementById('fleet-msg').className = 'field-hint hint-ok';
+      showFleetBanner(okMsg, false);
     });
   </script>
 </body>

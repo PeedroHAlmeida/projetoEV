@@ -35,6 +35,17 @@ public interface LocationRepository {
 
     List<OperatorDto> findAllOperators(long tenantId);
 
+    default List<OperatorDto> findOperatorsPage(long tenantId, int offset, int limit) {
+        List<OperatorDto> all = findAllOperators(tenantId);
+        int from = Math.min(Math.max(0, offset), all.size());
+        int to = Math.min(from + Math.max(1, limit), all.size());
+        return all.subList(from, to);
+    }
+
+    default long countOperators(long tenantId) {
+        return findAllOperators(tenantId).size();
+    }
+
     Optional<OperatorDto> findOperatorById(long operatorId);
 
     boolean existsOperatorByTaxId(long tenantId, String taxId);
@@ -44,6 +55,17 @@ public interface LocationRepository {
     void updateLocation(long locationId, CreateLocationRequest request);
 
     List<LocationDto> findAllLocations(long tenantId);
+
+    default List<LocationDto> findLocationsPage(long tenantId, int offset, int limit) {
+        List<LocationDto> all = findAllLocations(tenantId);
+        int from = Math.min(Math.max(0, offset), all.size());
+        int to = Math.min(from + Math.max(1, limit), all.size());
+        return all.subList(from, to);
+    }
+
+    default long countLocations(long tenantId) {
+        return findAllLocations(tenantId).size();
+    }
 
     Optional<LocationDto> findLocationById(long locationId);
 

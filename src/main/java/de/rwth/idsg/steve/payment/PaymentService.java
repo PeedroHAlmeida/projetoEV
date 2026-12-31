@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -149,6 +150,22 @@ public class PaymentService {
     }
 
     /**
+     * Validates gateway identity and HMAC-SHA256 signature on the raw webhook body BEFORE JSON parsing (AF-005).
+     */
+    public String verifyGatewayAndSignature(String gateway, String rawPayload, String signatureHeader) {
+        String expectedGateway = paymentGateway.gatewayName();
+        if (gateway == null || !expectedGateway.equalsIgnoreCase(gateway.trim())) {
+            throw new SteveException.BadRequest("Gateway de pagamento não suportado.");
+        }
+        if (signatureHeader == null || signatureHeader.isBlank()
+                || !paymentGateway.verifyWebhookSignature(rawPayload, signatureHeader)) {
+            log.warn("Rejected payment webhook with missing/invalid signature: gateway={}", expectedGateway);
+            throw new SteveException.Unauthorized("Assinatura do webhook ausente ou inválida.");
+        }
+        return expectedGateway;
+    }
+
+    /**
      * Processes a gateway webhook event with HMAC verification and strict idempotency.
      *
      * @return {@code true} if newly processed, {@code false} if duplicate event was ignored
@@ -162,54 +179,63 @@ public class PaymentService {
             String rawPayload,
             String signatureHeader) {
 
-        if (!paymentGateway.verifyWebhookSignature(rawPayload, signatureHeader)) {
-            log.warn("Rejected payment webhook with invalid signature: gateway={} paymentId={}", gateway, paymentId);
-            throw new SteveException.BadRequest("Assinatura do webhook inválida.");
+        String normalizedGateway = verifyGatewayAndSignature(gateway, rawPayload, signatureHeader);
+        if (providerEventId == null || providerEventId.isBlank()
+                || paymentId == null || paymentId.isBlank()
+                || eventType == null || eventType.isBlank()) {
+            throw new SteveException.BadRequest("Campos obrigatórios do webhook ausentes (eventId, paymentId, eventType).");
         }
 
         Record existing = dsl.fetchOne(
             "SELECT event_id FROM payment_webhook_event WHERE gateway = ? AND provider_event_id = ?",
-            gateway,
-            providerEventId
+            normalizedGateway,
+            providerEventId.trim()
         );
         if (existing != null) {
-            log.info("Duplicate payment webhook ignored: gateway={} providerEventId={}", gateway, providerEventId);
+            log.info("Duplicate payment webhook ignored: gateway={} providerEventId={}", normalizedGateway, providerEventId);
             return false;
         }
 
-        dsl.execute(
-            "INSERT INTO payment_webhook_event (gateway, provider_event_id, payment_id, event_type, signature_valid) "
-                + "VALUES (?, ?, ?, ?, TRUE)",
-            gateway,
-            providerEventId,
-            paymentId,
-            eventType
-        );
+        try {
+            dsl.execute(
+                "INSERT INTO payment_webhook_event (gateway, provider_event_id, payment_id, event_type, signature_valid) "
+                    + "VALUES (?, ?, ?, ?, TRUE)",
+                normalizedGateway,
+                providerEventId.trim(),
+                paymentId.trim(),
+                eventType.trim()
+            );
+        } catch (DataIntegrityViolationException ex) {
+            // Concurrent duplicate delivery hit uk_webhook_provider_event -> treat idempotently.
+            log.info("Concurrent duplicate payment webhook ignored: gateway={} providerEventId={}",
+                normalizedGateway, providerEventId);
+            return false;
+        }
 
-        PaymentStatus payment = getStatus(paymentId);
-        if ("PAYMENT_CONFIRMED".equalsIgnoreCase(eventType)) {
+        PaymentStatus payment = getStatus(paymentId.trim());
+        if ("PAYMENT_CONFIRMED".equalsIgnoreCase(eventType.trim())) {
             if (!"CONFIRMED".equalsIgnoreCase(payment.status())) {
                 dsl.execute(
                     "UPDATE payment_transaction SET status = 'CONFIRMED', confirmed_at = CURRENT_TIMESTAMP(6) "
                         + "WHERE payment_id = ?",
-                    paymentId
+                    payment.paymentId()
                 );
                 walletService.credit(
                     payment.customerId(),
                     payment.amount(),
-                    "payment:" + paymentId,
+                    "payment:" + payment.paymentId(),
                     "Recarga de carteira via " + payment.method()
                 );
             }
-        } else if ("PAYMENT_FAILED".equalsIgnoreCase(eventType)) {
+        } else if ("PAYMENT_FAILED".equalsIgnoreCase(eventType.trim())) {
             dsl.execute(
                 "UPDATE payment_transaction SET status = 'FAILED' WHERE payment_id = ? AND status = 'PENDING'",
-                paymentId
+                payment.paymentId()
             );
         }
 
         log.info("Processed payment webhook gateway={} eventId={} paymentId={} type={}",
-            gateway, providerEventId, paymentId, eventType);
+            normalizedGateway, providerEventId, paymentId, eventType);
         return true;
     }
 

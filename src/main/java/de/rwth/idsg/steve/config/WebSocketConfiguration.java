@@ -18,6 +18,7 @@
  */
 package de.rwth.idsg.steve.config;
 
+import de.rwth.idsg.steve.ocpp.OcppSecurityHardeningService;
 import de.rwth.idsg.steve.ocpp.ws.OcppWebSocketHandshakeHandler;
 import de.rwth.idsg.steve.ocpp.ws.WebSocketEndpoint;
 import de.rwth.idsg.steve.service.CertificateValidator;
@@ -26,6 +27,8 @@ import de.rwth.idsg.steve.web.validation.ChargeBoxIdValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jetty.websocket.core.WebSocketConstants;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
@@ -51,6 +54,10 @@ public class WebSocketConfiguration implements WebSocketConfigurer {
     private final ChargeBoxIdValidator chargeBoxIdValidator;
     private final CertificateValidator certificateValidator;
     private final WebSocketEndpoint webSocketEndpoint;
+    private final ObjectProvider<OcppSecurityHardeningService> hardeningServiceProvider;
+
+    @Value("${steve.ocpp.security.handshake-rate-limit-enabled:false}")
+    private boolean handshakeRateLimitEnabled;
 
     public static final String PATH_INFIX = "/websocket/CentralSystemService/";
     public static final Duration IDLE_TIMEOUT = Duration.ofHours(2);
@@ -64,7 +71,9 @@ public class WebSocketConfiguration implements WebSocketConfigurer {
             webSocketEndpoint,
             chargePointService,
             certificateValidator,
-            steveProperties.getOcpp().getSecurity().getProtocolHeaderFromProxy()
+            steveProperties.getOcpp().getSecurity().getProtocolHeaderFromProxy(),
+            hardeningServiceProvider.getIfAvailable(),
+            handshakeRateLimitEnabled
         );
 
         registry.addHandler(webSocketEndpoint, PATH_INFIX + "*")

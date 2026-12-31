@@ -18,6 +18,10 @@
  */
 package de.rwth.idsg.steve.identity;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +32,19 @@ import java.util.Set;
 public interface WebUserAdminService {
 
     List<WebUserSummary> listAll();
+
+    default List<WebUserSummary> listPage(int page, int size) {
+        List<WebUserSummary> all = listAll();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        int from = Math.min(safePage * safeSize, all.size());
+        int to = Math.min(from + safeSize, all.size());
+        return all.subList(from, to);
+    }
+
+    default long countAll() {
+        return listAll().size();
+    }
 
     Optional<WebUserSummary> findByUsername(String username);
 
@@ -53,8 +70,13 @@ public interface WebUserAdminService {
     }
 
     record CreateWebUserRequest(
+        @NotBlank(message = "Nome de usuário é obrigatório.")
+        @Size(min = 3, max = 100, message = "Nome de usuário deve ter entre 3 e 100 caracteres.")
         String username,
+        @NotBlank(message = "Senha é obrigatória.")
+        @Size(min = 8, max = 128, message = "Senha deve ter entre 8 e 128 caracteres.")
         String rawPassword,
+        @NotEmpty(message = "Informe ao menos um papel RBAC válido.")
         Set<String> roles,
         boolean enabled
     ) {

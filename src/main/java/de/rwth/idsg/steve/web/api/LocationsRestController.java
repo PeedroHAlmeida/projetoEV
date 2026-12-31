@@ -27,6 +27,7 @@ import de.rwth.idsg.steve.location.LocationService.OperatorDto;
 import de.rwth.idsg.steve.web.api.dto.PageResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,8 +41,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * REST API v1 endpoints for Operators and Locations (D-06 over C-04 LocationService).
@@ -59,7 +58,14 @@ public class LocationsRestController {
     public PageResponse<LocationDto> listLocations(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
-        return PageResponse.of(locationService.listLocations(), page, size);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(PageResponse.MAX_SIZE, Math.max(1, size));
+        return new PageResponse<>(
+            locationService.listLocationsPage(safePage, safeSize),
+            safePage,
+            safeSize,
+            locationService.countLocations()
+        );
     }
 
     @Operation(summary = "Detalhar um local de recarga por ID")
@@ -72,7 +78,7 @@ public class LocationsRestController {
     @Operation(summary = "Criar um novo local de recarga")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public LocationDto createLocation(@RequestBody CreateLocationRequest request) {
+    public LocationDto createLocation(@Valid @RequestBody CreateLocationRequest request) {
         return locationService.createLocation(request);
     }
 
@@ -80,7 +86,7 @@ public class LocationsRestController {
     @PutMapping(value = "/{locationId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public LocationDto updateLocation(
             @PathVariable long locationId,
-            @RequestBody CreateLocationRequest request) {
+            @Valid @RequestBody CreateLocationRequest request) {
         return locationService.updateLocation(locationId, request);
     }
 
@@ -98,16 +104,25 @@ public class LocationsRestController {
         locationService.unassignChargeBox(chargeBoxId);
     }
 
-    @Operation(summary = "Listar operadores comerciais")
+    @Operation(summary = "Listar operadores comerciais (paginado)")
     @GetMapping("/operators")
-    public List<OperatorDto> listOperators() {
-        return locationService.listOperators();
+    public PageResponse<OperatorDto> listOperators(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(PageResponse.MAX_SIZE, Math.max(1, size));
+        return new PageResponse<>(
+            locationService.listOperatorsPage(safePage, safeSize),
+            safePage,
+            safeSize,
+            locationService.countOperators()
+        );
     }
 
     @Operation(summary = "Criar operador comercial")
     @PostMapping(value = "/operators", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public OperatorDto createOperator(@RequestBody CreateOperatorRequest request) {
+    public OperatorDto createOperator(@Valid @RequestBody CreateOperatorRequest request) {
         return locationService.createOperator(request);
     }
 }

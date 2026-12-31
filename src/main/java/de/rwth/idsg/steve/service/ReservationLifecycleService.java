@@ -51,9 +51,9 @@ public class ReservationLifecycleService {
 
     public int expireOverdueReservations(Instant now) {
         List<Record> overdue = dsl.fetch(
-            "SELECT r.reservation_pk, c.charge_box_id, c.connector_id, r.id_tag "
+            "SELECT r.reservation_pk, e.charge_box_id, e.evse_id AS connector_id, r.id_tag "
                 + "FROM reservation r "
-                + "JOIN connector c ON c.connector_pk = r.connector_pk "
+                + "JOIN evse e ON e.evse_pk = r.evse_pk "
                 + "WHERE r.status = 'ACCEPTED' AND r.expiry_datetime < ?",
             Timestamp.from(now)
         );

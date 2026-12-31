@@ -76,14 +76,14 @@ public class ReceiptService {
 
     public SessionReceipt getReceiptForCustomer(long customerId, int transactionPk) {
         Record rec = dsl.fetchOne(
-            "SELECT ts.transaction_pk, c.charge_box_id, COALESCE(l.name, 'Estacao Projeto EV') AS location_name, "
+            "SELECT ts.transaction_pk, e.charge_box_id, COALESCE(l.name, 'Estacao Projeto EV') AS location_name, "
                 + "ts.start_timestamp, st.stop_timestamp, csc.energy_wh, csc.total_amount, csc.currency, csc.status "
                 + "FROM transaction_start ts "
-                + "JOIN connector c ON c.connector_pk = ts.connector_pk "
+                + "JOIN evse e ON e.evse_pk = ts.evse_pk "
                 + "JOIN ocpp_tag ot ON ot.id_tag = ts.id_tag "
                 + "JOIN user_ocpp_tag uot ON uot.ocpp_tag_pk = ot.ocpp_tag_pk "
                 + "JOIN customer_account ca ON ca.user_pk = uot.user_pk "
-                + "LEFT JOIN charge_box_location cbl ON cbl.charge_box_id = c.charge_box_id "
+                + "LEFT JOIN charge_box_location cbl ON cbl.charge_box_id = e.charge_box_id "
                 + "LEFT JOIN location l ON l.location_id = cbl.location_id "
                 + "LEFT JOIN transaction_stop st ON st.transaction_pk = ts.transaction_pk "
                 + "LEFT JOIN charging_session_charge csc ON csc.transaction_pk = ts.transaction_pk "
@@ -100,11 +100,11 @@ public class ReceiptService {
 
     public SessionReceipt getReceipt(int transactionPk) {
         Record rec = dsl.fetchOne(
-            "SELECT ts.transaction_pk, c.charge_box_id, COALESCE(l.name, 'Estacao Projeto EV') AS location_name, "
+            "SELECT ts.transaction_pk, e.charge_box_id, COALESCE(l.name, 'Estacao Projeto EV') AS location_name, "
                 + "ts.start_timestamp, st.stop_timestamp, csc.energy_wh, csc.total_amount, csc.currency, csc.status "
                 + "FROM transaction_start ts "
-                + "JOIN connector c ON c.connector_pk = ts.connector_pk "
-                + "LEFT JOIN charge_box_location cbl ON cbl.charge_box_id = c.charge_box_id "
+                + "JOIN evse e ON e.evse_pk = ts.evse_pk "
+                + "LEFT JOIN charge_box_location cbl ON cbl.charge_box_id = e.charge_box_id "
                 + "LEFT JOIN location l ON l.location_id = cbl.location_id "
                 + "LEFT JOIN transaction_stop st ON st.transaction_pk = ts.transaction_pk "
                 + "LEFT JOIN charging_session_charge csc ON csc.transaction_pk = ts.transaction_pk "
@@ -139,10 +139,8 @@ public class ReceiptService {
         Instant start = month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant end = month.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
-        List<WalletService.LedgerEntry> all = walletService.listEntries(customerId, 200);
-        List<WalletService.LedgerEntry> filtered = all.stream()
-            .filter(e -> !e.createdAt().isBefore(start) && e.createdAt().isBefore(end))
-            .toList();
+        // AF-014: Filter directly in SQL by period so active accounts are never truncated at 200 rows.
+        List<WalletService.LedgerEntry> filtered = walletService.listEntriesInPeriod(customerId, start, end);
 
         BigDecimal credits = BigDecimal.ZERO;
         BigDecimal debits = BigDecimal.ZERO;

@@ -142,4 +142,18 @@ public class WebUserRepositoryImpl implements WebUserRepository {
             .orderBy(WEB_USER.WEB_USER_PK.asc())
             .fetch();
     }
+
+    @Override
+    public List<WebUserRecord> findPage(int offset, int limit) {
+        return ctx.selectFrom(WEB_USER)
+            .orderBy(WEB_USER.WEB_USER_PK.asc())
+            .limit(Math.max(1, limit))
+            .offset(Math.max(0, offset))
+            .fetch();
+    }
+
+    @Override
+    public long countAll() {
+        return ctx.fetchCount(WEB_USER);
+    }
 }

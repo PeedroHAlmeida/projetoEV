@@ -65,6 +65,20 @@ public class WebUserAdminServiceImpl implements WebUserAdminService {
     }
 
     @Override
+    public List<WebUserSummary> listPage(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        return webUserRepository.findPage(safePage * safeSize, safeSize).stream()
+            .map(this::toSummary)
+            .toList();
+    }
+
+    @Override
+    public long countAll() {
+        return webUserRepository.countAll();
+    }
+
+    @Override
     public Optional<WebUserSummary> findByUsername(String username) {
         if (StringUtils.isBlank(username)) {
             return Optional.empty();
