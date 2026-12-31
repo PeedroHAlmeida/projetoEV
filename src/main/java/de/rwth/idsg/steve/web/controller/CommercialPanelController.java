@@ -20,6 +20,7 @@ package de.rwth.idsg.steve.web.controller;
 
 import de.rwth.idsg.steve.location.LocationService;
 import de.rwth.idsg.steve.payment.PaymentService;
+import de.rwth.idsg.steve.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -29,16 +30,24 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Locale;
+
+import static jooq.steve.db.Tables.CHARGING_SESSION_CHARGE;
+import static jooq.steve.db.Tables.TARIFF;
 
 /**
- * Commercial operator panel screens in pt-BR: locations, tariffs, wallets, and payments (D-07 p.2).
+ * Commercial operator panel screens in pt-BR: locations, tariffs, wallets, and payments (D-07 p.2 / AF-020).
  */
 @Controller
 @RequestMapping("/manager/commercial")
 @RequiredArgsConstructor
 public class CommercialPanelController {
+
+    private static final Locale PT_BR = Locale.forLanguageTag("pt-BR");
 
     private final LocationService locationService;
     private final PaymentService paymentService;
@@ -47,17 +56,42 @@ public class CommercialPanelController {
     @GetMapping
     @PreAuthorize("hasAnyAuthority('ADMIN', 'OPERADOR', 'FINANCEIRO', 'SUPORTE')")
     public String overview(Model model) {
+        long tenantId = TenantContext.getTenantId();
+        var reconciliation = paymentService.reconcileDaily(LocalDate.now(ZoneOffset.UTC));
+
         model.addAttribute("locations", locationService.listLocations());
-        model.addAttribute("reconciliation", paymentService.reconcileDaily(LocalDate.now(ZoneOffset.UTC)));
-        model.addAttribute("tariffCount", countTable("tariff"));
-        model.addAttribute("walletCount", countTable("wallet"));
-        model.addAttribute("customerCount", countTable("customer_account"));
-        model.addAttribute("chargeCount", countTable("charging_session_charge"));
+        model.addAttribute("reconciliation", reconciliation);
+        model.addAttribute("confirmedAmountFormatted", formatBrl(reconciliation.confirmedAmountBrl()));
+        model.addAttribute("confirmedLabel", reconciliation.totalConfirmed() == 1 ? "confirmado" : "confirmados");
+        model.addAttribute("pendingLabel", reconciliation.totalPending() == 1 ? "pendente" : "pendentes");
+        model.addAttribute("tariffCount", dsl.fetchCount(TARIFF, TARIFF.TENANT_ID.eq(tenantId)));
+        model.addAttribute("chargeCount",
+            dsl.fetchCount(CHARGING_SESSION_CHARGE, CHARGING_SESSION_CHARGE.TENANT_ID.eq(tenantId)));
+        model.addAttribute("customerCount", countCustomersForTenant(tenantId));
+        model.addAttribute("walletCount", countWalletsForTenant(tenantId));
         return "commercial/overview";
     }
 
-    private long countTable(String tableName) {
-        Record rec = dsl.fetchOne("SELECT COUNT(*) FROM " + tableName);
+    private long countCustomersForTenant(long tenantId) {
+        Record rec = dsl.fetchOne(
+            "SELECT COUNT(*) FROM customer_account WHERE tenant_id = ?",
+            tenantId
+        );
         return rec == null ? 0L : rec.get(0, Long.class);
+    }
+
+    private long countWalletsForTenant(long tenantId) {
+        Record rec = dsl.fetchOne(
+            "SELECT COUNT(*) FROM wallet w "
+                + "JOIN customer_account ca ON ca.customer_id = w.customer_id "
+                + "WHERE ca.tenant_id = ?",
+            tenantId
+        );
+        return rec == null ? 0L : rec.get(0, Long.class);
+    }
+
+    private static String formatBrl(BigDecimal value) {
+        NumberFormat nf = NumberFormat.getCurrencyInstance(PT_BR);
+        return nf.format(value == null ? BigDecimal.ZERO : value);
     }
 }

@@ -78,10 +78,12 @@ public class UserRepositoryImpl implements UserRepository {
         List<User.Overview> userOverviews = new ArrayList<>();
         for (var r : userResults) {
             var tags = ocppTagsPerUser.getOrDefault(r.value1(), List.of());
+            // AF-021: Avoid literal "null null" when first_name/last_name are NULL (e.g., driver self-registration)
+            String fullName = (Strings.nullToEmpty(r.value2()).trim() + " " + Strings.nullToEmpty(r.value3()).trim()).trim();
 
             var user = User.Overview.builder()
                 .userPk(r.value1())
-                .name(r.value2() + " " + r.value3())
+                .name(fullName.isEmpty() ? "-" : fullName)
                 .phone(r.value4())
                 .email(r.value5())
                 .ocppTagEntries(tags)
