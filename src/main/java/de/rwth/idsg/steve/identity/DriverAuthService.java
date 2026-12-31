@@ -23,8 +23,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -68,6 +70,7 @@ public class DriverAuthService {
     public record TokenPair(String accessToken, String refreshToken, long expiresInSeconds) {
     }
 
+    @Transactional
     public RegisterResult register(String email, String rawPassword, long tenantId) {
         String normalizedEmail = normalizeEmail(email);
         PasswordPolicyValidator.requireStrongPassword(rawPassword);
@@ -82,29 +85,56 @@ public class DriverAuthService {
         }
 
         String passwordHash = passwordEncoder.encode(rawPassword);
-        dsl.execute(
-            "INSERT INTO customer_account (email, password_hash, email_verified, active, tenant_id) "
-                + "VALUES (?, ?, FALSE, TRUE, ?)",
-            normalizedEmail,
-            passwordHash,
-            tenantId
-        );
+        try {
+            // Provision linked OCPP user + virtual idTag so newly registered drivers can charge immediately (AUD-009)
+            dsl.execute("INSERT INTO `user` (e_mail) VALUES (?)", normalizedEmail);
+            Record userRec = dsl.fetchOne("SELECT LAST_INSERT_ID()");
+            Integer userPk = userRec == null ? null : userRec.get(0, Integer.class);
 
-        Record idRec = dsl.fetchOne(
-            "SELECT customer_id FROM customer_account WHERE email = ?",
-            normalizedEmail
-        );
-        Long accountId = idRec == null ? null : idRec.get(0, Long.class);
-        if (accountId == null) {
-            throw new IllegalStateException("Falha ao criar conta de motorista.");
+            dsl.execute(
+                "INSERT INTO customer_account (user_pk, email, password_hash, email_verified, active, tenant_id) "
+                    + "VALUES (?, ?, ?, FALSE, TRUE, ?)",
+                userPk,
+                normalizedEmail,
+                passwordHash,
+                tenantId
+            );
+
+            Record idRec = dsl.fetchOne(
+                "SELECT customer_id FROM customer_account WHERE email = ?",
+                normalizedEmail
+            );
+            Long accountId = idRec == null ? null : idRec.get(0, Long.class);
+            if (accountId == null) {
+                throw new IllegalStateException("Falha ao criar conta de motorista.");
+            }
+
+            if (userPk != null) {
+                String virtualTag = "DRV-" + accountId;
+                dsl.execute(
+                    "INSERT IGNORE INTO ocpp_tag (id_tag, max_active_transaction_count) VALUES (?, 1)",
+                    virtualTag
+                );
+                Record tagRec = dsl.fetchOne("SELECT ocpp_tag_pk FROM ocpp_tag WHERE id_tag = ?", virtualTag);
+                Integer tagPk = tagRec == null ? null : tagRec.get(0, Integer.class);
+                if (tagPk != null) {
+                    dsl.execute(
+                        "INSERT IGNORE INTO user_ocpp_tag (user_pk, ocpp_tag_pk) VALUES (?, ?)",
+                        userPk,
+                        tagPk
+                    );
+                }
+            }
+
+            String rawToken = generateOpaqueToken();
+            Instant expiresAt = Instant.now().plusSeconds(VERIFICATION_TTL_SECONDS);
+            insertVerificationToken(accountId, PURPOSE_VERIFY_EMAIL, rawToken, expiresAt);
+
+            log.info("Registered driver accountId={} tenantId={}", accountId, tenantId);
+            return new RegisterResult(accountId, rawToken, expiresAt);
+        } catch (DataIntegrityViolationException ex) {
+            throw new SteveException.AlreadyExists("Já existe uma conta cadastrada para %s.", "este e-mail");
         }
-
-        String rawToken = generateOpaqueToken();
-        Instant expiresAt = Instant.now().plusSeconds(VERIFICATION_TTL_SECONDS);
-        insertVerificationToken(accountId, PURPOSE_VERIFY_EMAIL, rawToken, expiresAt);
-
-        log.info("Registered driver accountId={} tenantId={}", accountId, tenantId);
-        return new RegisterResult(accountId, rawToken, expiresAt);
     }
 
     public void verifyEmail(String rawToken) {

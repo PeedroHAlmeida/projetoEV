@@ -27,15 +27,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
 /**
- * Web-layer multi-tenancy filter propagating {@link TenantContext} per HTTP request (D-18).
+ * Web-layer multi-tenancy filter propagating {@link TenantContext} per HTTP request (D-18 / AUD-003).
+ * Registered explicitly inside {@code SecurityConfiguration} after authentication filters.
  */
-@Component
 public class TenantWebFilter extends OncePerRequestFilter {
 
     public static final String TENANT_HEADER = "X-Tenant-Id";

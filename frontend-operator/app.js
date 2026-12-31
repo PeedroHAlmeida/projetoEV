@@ -1,4 +1,4 @@
-const API_BASE = window.PROJETO_EV_API_BASE || '/steve/api/v1';
+const API_BASE = window.PROJETO_EV_API_BASE || '/api/v1';
 
 const I18N = {
   'pt-BR': {
@@ -103,9 +103,25 @@ document.getElementById('tenant-select').addEventListener('change', (e) => {
 
 document.getElementById('ocpp-reset-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const btn = e.submitter || e.target.querySelector('button[type="submit"]');
+  const feedback = document.getElementById('op-feedback');
   const cbid = document.getElementById('op-cbid').value.trim();
   const type = document.getElementById('op-type').value;
-  document.getElementById('op-feedback').textContent = `Comando ${type} enfileirado para ${cbid}.`;
+  if (btn) btn.disabled = true;
+  feedback.textContent = `Enviando comando ${type} para ${cbid}...`;
+  try {
+    const res = await fetch(`${API_BASE}/operations/v1.6/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Tenant-Id': currentTenant },
+      body: JSON.stringify({ chargeBoxIdList: [cbid], resetType: type })
+    });
+    if (!res.ok) throw new Error(`Falha HTTP ${res.status}`);
+    feedback.textContent = `Comando ${type} aceito para ${cbid}.`;
+  } catch (err) {
+    feedback.textContent = `Erro ao enviar comando OCPP: ${err.message}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 applyLanguage('pt-BR');

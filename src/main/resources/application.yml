@@ -17,6 +17,7 @@ spring:
 server:
   address: ${server.host}
   port: ${http.port}
+  forward-headers-strategy: framework
   servlet.context-path: /${context.path}
   compression:
     enabled: ${server.gzip.enabled}
@@ -114,6 +115,9 @@ steve:
 
   payment:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-payment-webhook-secret-change-in-production!}
+
+  security:
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3001,http://localhost:3002,http://127.0.0.1:3001,http://127.0.0.1:3002}
 
 management:
   endpoints:

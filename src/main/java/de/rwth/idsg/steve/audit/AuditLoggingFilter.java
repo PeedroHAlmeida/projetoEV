@@ -26,7 +26,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -34,9 +33,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Captures 100% of write HTTP requests (POST/PUT/PATCH/DELETE) under /manager and /api (C-10).
+ * Captures 100% of write HTTP requests (POST/PUT/PATCH/DELETE) under /manager and /api (C-10 / AUD-003).
+ * Registered inside {@code SecurityConfiguration} after authentication filters; captures principal
+ * before downstream chain completion so SecurityContext cleanup never erases the actor.
  */
-@Component
 @RequiredArgsConstructor
 public class AuditLoggingFilter extends OncePerRequestFilter {
 
@@ -50,12 +50,16 @@ public class AuditLoggingFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
 
+        Authentication preAuth = SecurityContextHolder.getContext().getAuthentication();
         filterChain.doFilter(request, response);
 
         String method = request.getMethod();
         String uri = request.getRequestURI();
         if (WRITE_METHODS.contains(method) && isAuditedPath(uri)) {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth == null) {
+                auth = preAuth;
+            }
             String actor = auth == null ? "anonymous" : auth.getName();
             String roles = auth == null ? "NONE" : auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)

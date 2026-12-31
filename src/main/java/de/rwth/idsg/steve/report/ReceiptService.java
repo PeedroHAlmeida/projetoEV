@@ -74,6 +74,30 @@ public class ReceiptService {
     ) {
     }
 
+    public SessionReceipt getReceiptForCustomer(long customerId, int transactionPk) {
+        Record rec = dsl.fetchOne(
+            "SELECT ts.transaction_pk, c.charge_box_id, COALESCE(l.name, 'Estacao Projeto EV') AS location_name, "
+                + "ts.start_timestamp, st.stop_timestamp, csc.energy_wh, csc.total_amount, csc.currency, csc.status "
+                + "FROM transaction_start ts "
+                + "JOIN connector c ON c.connector_pk = ts.connector_pk "
+                + "JOIN ocpp_tag ot ON ot.id_tag = ts.id_tag "
+                + "JOIN user_ocpp_tag uot ON uot.ocpp_tag_pk = ot.ocpp_tag_pk "
+                + "JOIN customer_account ca ON ca.user_pk = uot.user_pk "
+                + "LEFT JOIN charge_box_location cbl ON cbl.charge_box_id = c.charge_box_id "
+                + "LEFT JOIN location l ON l.location_id = cbl.location_id "
+                + "LEFT JOIN transaction_stop st ON st.transaction_pk = ts.transaction_pk "
+                + "LEFT JOIN charging_session_charge csc ON csc.transaction_pk = ts.transaction_pk "
+                + "WHERE ts.transaction_pk = ? AND ca.customer_id = ? "
+                + "ORDER BY csc.revision DESC LIMIT 1",
+            transactionPk,
+            customerId
+        );
+        if (rec == null) {
+            throw new SteveException.NotFound("Recibo não encontrado para esta conta.");
+        }
+        return mapReceipt(rec);
+    }
+
     public SessionReceipt getReceipt(int transactionPk) {
         Record rec = dsl.fetchOne(
             "SELECT ts.transaction_pk, c.charge_box_id, COALESCE(l.name, 'Estacao Projeto EV') AS location_name, "
@@ -91,6 +115,10 @@ public class ReceiptService {
         if (rec == null) {
             throw new SteveException.NotFound("Recibo não encontrado para esta transação.");
         }
+        return mapReceipt(rec);
+    }
+
+    private static SessionReceipt mapReceipt(Record rec) {
         Timestamp startTs = rec.get("start_timestamp", Timestamp.class);
         Timestamp stopTs = rec.get("stop_timestamp", Timestamp.class);
         BigDecimal amount = rec.get("total_amount", BigDecimal.class);
