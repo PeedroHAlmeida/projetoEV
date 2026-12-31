@@ -16,8 +16,10 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-package de.rwth.idsg.steve.config;
+package de.rwth.idsg.testconfig;
 
+import de.rwth.idsg.steve.config.ApiAuthenticationManager;
+import de.rwth.idsg.steve.config.SecurityConfiguration;
 import de.rwth.idsg.steve.identity.Roles;
 import de.rwth.idsg.steve.service.WebUserService;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * RBAC authorization matrix tests for C-01 across /api/** and /manager/**.
+ *
+ * <p>Placed in {@code de.rwth.idsg.testconfig} (outside {@code de.rwth.idsg.steve}) so that
+ * {@code BeanConfiguration}'s bare {@code @ComponentScan("de.rwth.idsg.steve")} does not pick up
+ * {@code TestConfig} ({@code @EnableWebMvc}) or {@code DummyEndpoints} during full {@code @SpringBootTest} runs.</p>
  */
 @SpringJUnitWebConfig(classes = RbacSecurityConfigurationTest.TestConfig.class)
 public class RbacSecurityConfigurationTest {
