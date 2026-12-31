@@ -18,19 +18,26 @@
  */
 package de.rwth.idsg.steve.config;
 
+import de.rwth.idsg.steve.audit.AuditLoggingFilter;
+import de.rwth.idsg.steve.audit.AuditService;
 import de.rwth.idsg.steve.identity.DriverBearerAuthFilter;
 import de.rwth.idsg.steve.identity.DriverJwtService;
 import de.rwth.idsg.steve.identity.Roles;
+import de.rwth.idsg.steve.ocpi.web.OcpiTokenAuthFilter;
+import de.rwth.idsg.steve.web.TenantWebFilter;
 import de.rwth.idsg.steve.web.api.ApiControllerAdvice;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jooq.DSLContext;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -43,7 +50,14 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * @author Sevket Goekay <sevketgokay@gmail.com>
@@ -69,10 +83,33 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public CorsConfigurationSource corsConfigurationSource(
+            @Value("${steve.security.cors-allowed-origins:http://localhost:3001,http://localhost:3002,http://127.0.0.1:3001,http://127.0.0.1:3002}") String allowedOriginsCsv) {
+        CorsConfiguration config = new CorsConfiguration();
+        List<String> origins = Arrays.stream(allowedOriginsCsv.split(","))
+            .map(String::trim)
+            .filter(s -> !s.isBlank())
+            .toList();
+        config.setAllowedOrigins(origins);
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Tenant-Id", "X-Webhook-Signature"));
+        config.setAllowCredentials(true);
+        config.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", config);
+        source.registerCorsConfiguration("/ocpi/**", config);
+        return source;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            ObjectProvider<AuditService> auditServiceProvider) throws Exception {
         final String prefix = SteveProperties.SPRING_MANAGER_MAPPING;
 
-        return http
+        http
+            .cors(Customizer.withDefaults())
             .authorizeHttpRequests(
                 req -> req
                     .requestMatchers(
@@ -96,21 +133,33 @@ public class SecurityConfiguration {
                         .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.FINANCEIRO, Roles.SUPORTE)
                     .requestMatchers(prefix + "/**")
                         .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR)
+                    // AUD-006: Explicit deny-by-default for any unmapped path
+                    .anyRequest().denyAll()
             )
             .headers(headers -> headers
                 .frameOptions(frame -> frame.deny())
+                .contentSecurityPolicy(csp -> csp.policyDirectives(
+                    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+                ))
+                .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
                 .referrerPolicy(ref -> ref.policy(
-                    org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN
+                    ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN
                 ))
             )
+            .addFilterAfter(new TenantWebFilter(), UsernamePasswordAuthenticationFilter.class)
             // SOAP stations are making POST calls for communication. even though the following path is permitted for
             // all access, there is a global default behaviour from spring security: enable CSRF for all POSTs.
             // we need to disable CSRF for SOAP paths explicitly.
             .csrf(c -> c.ignoringRequestMatchers(SteveProperties.CXF_MAPPING + "/**"))
             .sessionManagement(req -> req.invalidSessionUrl(prefix + "/signin"))
             .formLogin(req -> req.loginPage(prefix + "/signin").permitAll())
-            .logout(req -> req.logoutUrl(prefix + "/signout"))
-            .build();
+            .logout(req -> req.logoutUrl(prefix + "/signout"));
+
+        AuditService auditService = auditServiceProvider.getIfAvailable();
+        if (auditService != null) {
+            http.addFilterAfter(new AuditLoggingFilter(auditService), TenantWebFilter.class);
+        }
+        return http.build();
     }
 
     @Bean
@@ -118,15 +167,18 @@ public class SecurityConfiguration {
     public SecurityFilterChain driverAuthFilterChain(
             HttpSecurity http,
             ObjectProvider<DriverJwtService> driverJwtServiceProvider,
+            ObjectProvider<AuditService> auditServiceProvider,
             ObjectMapper jacksonObjectMapper) throws Exception {
 
         final String apiBase = SteveProperties.API_MAPPING;
         DriverJwtService jwtService = driverJwtServiceProvider.getIfAvailable(DriverJwtService::new);
 
-        return http.securityMatcher(apiBase + "/v1/auth/**", apiBase + "/v1/me/**", apiBase + "/v1/payments/webhooks/**")
+        http.securityMatcher(apiBase + "/v1/auth/**", apiBase + "/v1/me/**", apiBase + "/v1/payments/webhooks/**")
+            .cors(Customizer.withDefaults())
             .csrf(k -> k.disable())
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilterBefore(new DriverBearerAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+            .addFilterAfter(new TenantWebFilter(), DriverBearerAuthFilter.class)
             .exceptionHandling(ex -> ex
                 .accessDeniedHandler(apiAccessDeniedHandler(jacksonObjectMapper))
             )
@@ -135,8 +187,13 @@ public class SecurityConfiguration {
                 .requestMatchers(apiBase + "/v1/auth/**", apiBase + "/v1/payments/webhooks/**").permitAll()
                 .requestMatchers(apiBase + "/v1/me/**").hasAuthority(Roles.MOTORISTA)
                 .anyRequest().denyAll()
-            )
-            .build();
+            );
+
+        AuditService auditService = auditServiceProvider.getIfAvailable();
+        if (auditService != null) {
+            http.addFilterAfter(new AuditLoggingFilter(auditService), TenantWebFilter.class);
+        }
+        return http.build();
     }
 
     @Bean
@@ -144,14 +201,17 @@ public class SecurityConfiguration {
     public SecurityFilterChain apiKeyFilterChain(
             HttpSecurity http,
             ApiAuthenticationManager apiAuthenticationManager,
+            ObjectProvider<AuditService> auditServiceProvider,
             ObjectMapper jacksonObjectMapper) throws Exception {
 
         final String apiBase = SteveProperties.API_MAPPING;
 
-        return http.securityMatcher(apiBase + "/**")
+        http.securityMatcher(apiBase + "/**")
+            .cors(Customizer.withDefaults())
             .csrf(k -> k.disable())
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilter(new BasicAuthenticationFilter(apiAuthenticationManager, apiAuthenticationManager))
+            .addFilterAfter(new TenantWebFilter(), BasicAuthenticationFilter.class)
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(apiAuthenticationManager)
                 .accessDeniedHandler(apiAccessDeniedHandler(jacksonObjectMapper))
@@ -167,7 +227,8 @@ public class SecurityConfiguration {
                     apiBase + "/v1/transactions/**",
                     apiBase + "/v1/ocppTags/**",
                     apiBase + "/v1/locations/**",
-                    apiBase + "/v1/reports/**"
+                    apiBase + "/v1/reports/**",
+                    apiBase + "/v1/realtime/**"
                 ).hasAnyAuthority(
                     Roles.ADMIN, Roles.OPERADOR, Roles.FINANCEIRO, Roles.SUPORTE, Roles.INTEGRACAO
                 )
@@ -177,8 +238,34 @@ public class SecurityConfiguration {
                     .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.INTEGRACAO)
                 .anyRequest()
                     .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR, Roles.INTEGRACAO)
-            )
-            .build();
+            );
+
+        AuditService auditService = auditServiceProvider.getIfAvailable();
+        if (auditService != null) {
+            http.addFilterAfter(new AuditLoggingFilter(auditService), TenantWebFilter.class);
+        }
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
+    public SecurityFilterChain ocpiFilterChain(
+            HttpSecurity http,
+            ObjectProvider<DSLContext> dslProvider) throws Exception {
+
+        http.securityMatcher("/ocpi/**")
+            .cors(Customizer.withDefaults())
+            .csrf(k -> k.disable())
+            .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(req -> req
+                .anyRequest().hasAuthority("OCPI_PARTNER")
+            );
+
+        DSLContext dsl = dslProvider.getIfAvailable();
+        if (dsl != null) {
+            http.addFilterBefore(new OcpiTokenAuthFilter(dsl), UsernamePasswordAuthenticationFilter.class);
+        }
+        return http.build();
     }
 
     private static AccessDeniedHandler apiAccessDeniedHandler(ObjectMapper jacksonObjectMapper) {

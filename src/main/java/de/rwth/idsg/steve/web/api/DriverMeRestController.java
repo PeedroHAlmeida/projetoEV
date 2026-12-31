@@ -18,6 +18,7 @@
  */
 package de.rwth.idsg.steve.web.api;
 
+import de.rwth.idsg.steve.SteveException;
 import de.rwth.idsg.steve.customer.CustomerChargingService;
 import de.rwth.idsg.steve.customer.PrivacyService;
 import de.rwth.idsg.steve.customer.WalletService;
@@ -44,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
 /**
@@ -119,13 +121,19 @@ public class DriverMeRestController {
     }
 
     @GetMapping("/receipts/{transactionPk}")
-    public ResponseEntity<ReceiptService.SessionReceipt> getReceipt(@PathVariable int transactionPk) {
-        return ResponseEntity.ok(receiptService.getReceipt(transactionPk));
+    public ResponseEntity<ReceiptService.SessionReceipt> getReceipt(
+            Authentication auth,
+            @PathVariable int transactionPk) {
+        long customerId = extractCustomerId(auth);
+        return ResponseEntity.ok(receiptService.getReceiptForCustomer(customerId, transactionPk));
     }
 
     @GetMapping(value = "/receipts/{transactionPk}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> getReceiptPdf(@PathVariable int transactionPk) {
-        var receipt = receiptService.getReceipt(transactionPk);
+    public ResponseEntity<byte[]> getReceiptPdf(
+            Authentication auth,
+            @PathVariable int transactionPk) {
+        long customerId = extractCustomerId(auth);
+        var receipt = receiptService.getReceiptForCustomer(customerId, transactionPk);
         byte[] pdf = receiptService.generateReceiptPdf(receipt);
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=recibo-" + transactionPk + ".pdf")
@@ -138,7 +146,12 @@ public class DriverMeRestController {
             Authentication auth,
             @RequestParam(required = false) String month) {
         long customerId = extractCustomerId(auth);
-        YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month);
+        YearMonth ym;
+        try {
+            ym = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month.trim());
+        } catch (DateTimeParseException ex) {
+            throw new SteveException.BadRequest("Formato de mês inválido. Utilize o padrão AAAA-MM (ex.: 2026-12).");
+        }
         return ResponseEntity.ok(receiptService.buildMonthlyStatement(customerId, ym));
     }
 
