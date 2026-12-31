@@ -22,8 +22,8 @@ import de.rwth.idsg.steve.identity.Roles;
 import de.rwth.idsg.steve.service.WebUserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -114,7 +114,7 @@ public class RbacSecurityConfigurationTest {
         mockMvc().perform(get("/manager/home")).andExpect(status().isForbidden());
     }
 
-    @Configuration
+    @TestConfiguration
     @EnableWebMvc
     @Import(SecurityConfiguration.class)
     static class TestConfig {

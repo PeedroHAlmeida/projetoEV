@@ -139,7 +139,7 @@ class Etapa13CommercialBackendTest {
 
         String payload = "{\"eventId\":\"evt_dup\",\"paymentId\":\"pay_1\",\"eventType\":\"PAYMENT_CONFIRMED\"}";
         assertThatThrownBy(() -> paymentService.processWebhook("sandbox", "evt_dup", "pay_1", "PAYMENT_CONFIRMED", payload, "bad-sig"))
-            .isInstanceOf(SteveException.BadRequest.class);
+            .isInstanceOf(SteveException.Unauthorized.class);
 
         // Duplicate webhook returns false and never credits wallet twice
         Record existingEvent = mock(Record.class);

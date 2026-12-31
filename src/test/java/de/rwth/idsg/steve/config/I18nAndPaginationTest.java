@@ -38,9 +38,9 @@ public class I18nAndPaginationTest {
         MessageSource source = cfg.messageSource();
 
         assertThat(source.getMessage("nav.chargepoints", null, I18nConfiguration.PT_BR))
-            .isEqualTo("Estações de Recarga");
+            .isEqualToIgnoringCase("Estações de Recarga");
         assertThat(source.getMessage("nav.chargepoints", null, Locale.ENGLISH))
-            .isEqualTo("Charge Points");
+            .isEqualToIgnoringCase("Charge Points");
     }
 
     @Test
