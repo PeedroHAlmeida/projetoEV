@@ -27,35 +27,49 @@
 <!DOCTYPE html>
 <html lang="${pageContext.response.locale.toLanguageTag()}">
 <head>
-	<link rel="icon" href="${ctxPath}/static/images/favicon.ico" type="image/x-icon" />
-	<link rel="shortcut icon" href="${ctxPath}/static/images/favicon.ico" type="image/x-icon" />
-	<link rel="stylesheet" type="text/css" href="${ctxPath}/static/css/style.css">
-	<title><spring:message code="app.title" text="Projeto EV — Painel Administrativo"/></title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="${ctxPath}/static/images/favicon.ico" type="image/x-icon" />
+    <link rel="shortcut icon" href="${ctxPath}/static/images/favicon.ico" type="image/x-icon" />
+    <link rel="stylesheet" type="text/css" href="${ctxPath}/static/css/style.css">
+    <title><spring:message code="app.title" text="Projeto EV — Painel Administrativo"/></title>
 </head>
-<body>
-<div class="main">
-<div class="top-banner"><div class="container"><a href="${ctxPath}/manager/home"><img src="${ctxPath}/static/images/logo2.png" height="80"></a></div></div>
-<div class="top-menu">
-    <div class="container">
-        <ul class="navigation">
-            <li><a href="?lang=pt-BR">Português (BR)</a></li>
-            <li><a href="?lang=en">English (EN)</a></li>
-        </ul>
-    </div>
-</div>
-<div class="main-wrapper">
-    <c:if test="${param.error != null}">
-        <div class="error"><spring:message code="auth.signin.error" text="Usuário ou senha incorretos."/></div>
-    </c:if>
-    <div class="content">
-        <section><span><spring:message code="auth.signin.title" text="Entrar no Painel"/></span></section>
+<body class="ev-auth-page">
+    <main class="ev-auth-card">
+        <div class="ev-auth-brand">
+            <div class="ev-auth-brand-left">
+                <span class="ev-brand-mark" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>
+                    </svg>
+                </span>
+                <span class="ev-auth-brand-name">Projeto EV</span>
+            </div>
+            <div class="ev-lang-switch" role="group" aria-label="<spring:message code='nav.lang' text='Idioma'/>">
+                <a href="?lang=pt-BR" class="${pageContext.response.locale.language == 'pt' ? 'is-active' : ''}">PT</a>
+                <a href="?lang=en" class="${pageContext.response.locale.language != 'pt' ? 'is-active' : ''}">EN</a>
+            </div>
+        </div>
+
+        <h1 class="ev-auth-heading"><spring:message code="auth.signin.title" text="Entrar no Painel"/></h1>
+        <p class="ev-auth-subtitle"><spring:message code="auth.signin.subtitle" text="Plataforma de gerenciamento de recarga de veículos elétricos"/></p>
+
+        <c:if test="${param.error != null}">
+            <div class="error" role="alert"><spring:message code="auth.signin.error" text="Usuário ou senha incorretos."/></div>
+        </c:if>
+
         <form method="POST" action="${ctxPath}/manager/signin">
-            <table class="userInput">
-                <tr><td><spring:message code="auth.signin.username" text="Usuário"/>:</td><td><input type="text" name="username" id="username" required /></td></tr>
-                <tr><td><spring:message code="auth.signin.password" text="Senha"/>:</td><td><input type="password" name="password" id="password" required /></td></tr>
-                <tr><td></td><td id="add_space"><input type="submit" value="<spring:message code='auth.signin.submit' text='Entrar'/>"></td></tr>
-            </table>
+            <div class="ev-field">
+                <label for="username"><spring:message code="auth.signin.username" text="Usuário"/></label>
+                <input type="text" name="username" id="username" autocomplete="username" required autofocus />
+            </div>
+            <div class="ev-field">
+                <label for="password"><spring:message code="auth.signin.password" text="Senha"/></label>
+                <input type="password" name="password" id="password" autocomplete="current-password" required />
+            </div>
+            <input type="submit" class="ev-auth-submit" value="<spring:message code='auth.signin.submit' text='Entrar'/>">
             <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"/>
         </form>
-    </div>
-<%@ include file="00-footer.jsp" %>
+    </main>
+</body>
+</html>

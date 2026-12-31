@@ -757,7 +757,7 @@
 
   const STRUCTURAL_SELECTOR = [
     'h1', 'h2', 'h3', 'h4', 'th', 'label', 'section span', 'a.tooltip span',
-    'option', '.error', '.info', '.warning', '.tileWrapper a',
+    'option', '.error', '.info', '.warning', '.tileWrapper a', '.ev-legend-name',
     '.left-menu a', '.left-menu li',
     'table.userInput td:first-child', 'table.userInputFullPage td:first-child',
     'table.cpd td:first-child', 'table.userInput i', 'table.userInputFullPage i',

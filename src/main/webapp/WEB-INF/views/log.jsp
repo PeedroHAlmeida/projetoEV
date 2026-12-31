@@ -25,31 +25,51 @@
 
     <c:choose>
         <c:when test="${logAvailable}">
-            <div class="info">
-                <strong><spring:message code="log.fileLabel" text="Arquivo de log:"/></strong>
-                <c:out value="${logFilePath}"/>
-                — <spring:message code="log.tailHint" text="Exibindo as últimas 500 linhas."/>
+            <div class="ev-log-toolbar">
+                <div class="ev-log-search-group">
+                    <input id="log-filter" type="search"
+                           placeholder="<spring:message code='log.filterPlaceholder' text='Filtrar linhas do log...'/>" />
+                    <span id="log-line-count" class="ev-log-count"
+                          data-label="<spring:message code='log.linesShown' text='linhas exibidas'/>"></span>
+                </div>
+                <div class="ev-page-actions">
+                    <a class="ev-btn ev-btn-secondary" href="${ctxPath}/manager/log">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        <span><spring:message code="log.refresh" text="Atualizar"/></span>
+                    </a>
+                    <a class="ev-btn ev-btn-primary" href="${ctxPath}/manager/log/raw" target="_blank">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span><spring:message code="log.downloadRaw" text="Abrir log completo (.txt)"/></span>
+                    </a>
+                </div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
-                <input id="log-filter" type="text" style="width:280px;"
-                       placeholder="<spring:message code='log.filterPlaceholder' text='Filtrar linhas do log...'/>" />
-                <a class="blueSubmit" style="display:inline-block;padding:5px 12px;background:#397079;color:#fff;text-decoration:none;border-radius:3px;"
-                   href="${ctxPath}/manager/log"><spring:message code="log.refresh" text="Atualizar"/></a>
-                <a style="display:inline-block;padding:5px 12px;background:#397ac2;color:#fff;text-decoration:none;border-radius:3px;"
-                   href="${ctxPath}/manager/log/raw" target="_blank"><spring:message code="log.downloadRaw" text="Abrir log completo (.txt)"/></a>
+
+            <div class="ev-log-shell">
+                <div class="ev-log-shell-bar">
+                    <span><strong><spring:message code="log.fileLabel" text="Arquivo de log:"/></strong>&nbsp;<c:out value="${logFilePath}"/></span>
+                    <span><spring:message code="log.tailHint" text="Exibindo as últimas 500 linhas."/></span>
+                </div>
+                <pre id="log-viewer" class="ev-log-pre"><c:out value="${logLines}"/></pre>
             </div>
-            <pre id="log-viewer" style="background:#0f172a;color:#e2e8f0;padding:12px;border-radius:4px;max-height:540px;overflow:auto;font-family:Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;"><c:out value="${logLines}"/></pre>
             <script type="text/javascript">
                 (function () {
                     var input = document.getElementById('log-filter');
                     var pre = document.getElementById('log-viewer');
+                    var countEl = document.getElementById('log-line-count');
                     if (!input || !pre) return;
                     var originalLines = pre.textContent.split('\n');
+                    var label = countEl ? (countEl.getAttribute('data-label') || '') : '';
+                    function updateCount(n) {
+                        if (countEl) countEl.textContent = n + ' ' + label;
+                    }
+                    updateCount(originalLines.length);
                     input.addEventListener('input', function () {
                         var q = input.value.trim().toLowerCase();
-                        pre.textContent = q
-                            ? originalLines.filter(function (l) { return l.toLowerCase().indexOf(q) !== -1; }).join('\n')
-                            : originalLines.join('\n');
+                        var filtered = q
+                            ? originalLines.filter(function (l) { return l.toLowerCase().indexOf(q) !== -1; })
+                            : originalLines;
+                        pre.textContent = filtered.join('\n');
+                        updateCount(filtered.length);
                     });
                 })();
             </script>
