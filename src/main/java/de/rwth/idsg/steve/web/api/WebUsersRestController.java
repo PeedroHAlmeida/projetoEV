@@ -31,6 +31,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import org.jooq.DSLContext;
+import org.jooq.Record;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -47,13 +49,17 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * REST API v1 endpoints for operator (web_user) management and TOTP 2FA setup/verification
- * (D-06 / C-01 / C-11 / AF-013 / AF-022).
+ * (D-06 / C-01 / C-11 / AF-013 / AF-022 / V3-002).
  * Restricted to ADMIN via SecurityConfiguration and @PreAuthorize.
  */
 @Tag(name = "web-users-controller", description = "Gestão de operadores, papéis RBAC e 2FA TOTP (somente ADMIN)")
@@ -63,17 +69,27 @@ public class WebUsersRestController {
 
     private final WebUserAdminService webUserAdminService;
     private final ObjectProvider<TotpService> totpServiceProvider;
+    private final ObjectProvider<DSLContext> dslProvider;
+    private final ConcurrentHashMap<String, String> standaloneTotpSecrets = new ConcurrentHashMap<>();
 
     @Autowired
     public WebUsersRestController(
             WebUserAdminService webUserAdminService,
-            ObjectProvider<TotpService> totpServiceProvider) {
+            ObjectProvider<TotpService> totpServiceProvider,
+            ObjectProvider<DSLContext> dslProvider) {
         this.webUserAdminService = webUserAdminService;
         this.totpServiceProvider = totpServiceProvider;
+        this.dslProvider = dslProvider;
+    }
+
+    public WebUsersRestController(
+            WebUserAdminService webUserAdminService,
+            ObjectProvider<TotpService> totpServiceProvider) {
+        this(webUserAdminService, totpServiceProvider, null);
     }
 
     public WebUsersRestController(WebUserAdminService webUserAdminService) {
-        this(webUserAdminService, null);
+        this(webUserAdminService, null, null);
     }
 
     @Operation(summary = "Listar operadores (paginado no banco)")
@@ -123,33 +139,97 @@ public class WebUsersRestController {
         webUserAdminService.revokeApiCredential(username);
     }
 
-    @Operation(summary = "Provisionar segredo TOTP (2FA) para operador (C-11 / AF-013)")
+    @Operation(summary = "Provisionar segredo TOTP (2FA) para operador (C-11 / AF-013 / V3-002)")
     @PostMapping("/{username}/2fa/setup")
     public Map<String, Object> setup2fa(@PathVariable String username) {
         WebUserSummary user = webUserAdminService.findByUsername(username)
             .orElseThrow(() -> new SteveException.NotFound("Operador não encontrado: " + username));
         TotpService totp = requireTotpService();
         String secret = totp.generateSecretBase32();
+        storeTotpSecret(user.username(), secret);
         return Map.of(
             "username", user.username(),
             "mandatoryForRoles", totp.requires2fa(user.roles()),
             "secretBase32", secret,
-            "provisioningUri", totp.buildProvisioningUri("ProjetoEV", user.username(), secret)
+            "provisioningUri", totp.buildProvisioningUri("ProjetoEV", user.username(), secret),
+            "enabled", false
         );
     }
 
-    @Operation(summary = "Validar código TOTP de 6 dígitos (C-11 / AF-013)")
+    @Operation(summary = "Validar código TOTP de 6 dígitos contra o segredo provisionado no servidor (C-11 / V3-002)")
     @PostMapping(value = "/{username}/2fa/verify", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> verify2fa(
             @PathVariable String username,
             @Valid @RequestBody VerifyTotpRequest body) {
-        webUserAdminService.findByUsername(username)
+        WebUserSummary user = webUserAdminService.findByUsername(username)
             .orElseThrow(() -> new SteveException.NotFound("Operador não encontrado: " + username));
-        boolean valid = requireTotpService().verifyCode(body.secretBase32(), body.code(), Instant.now());
+
+        String storedSecret = loadTotpSecret(user.username());
+        if (storedSecret == null || storedSecret.isBlank()) {
+            throw new SteveException.BadRequest(
+                "2FA não provisionado para este operador. Execute /2fa/setup primeiro."
+            );
+        }
+
+        if (body.secretBase32() != null && !body.secretBase32().isBlank()) {
+            String normalizedProvided = normalizeBase32(body.secretBase32());
+            String normalizedStored = normalizeBase32(storedSecret);
+            if (!MessageDigest.isEqual(
+                    normalizedProvided.getBytes(StandardCharsets.US_ASCII),
+                    normalizedStored.getBytes(StandardCharsets.US_ASCII))) {
+                throw new SteveException.BadRequest(
+                    "Segredo TOTP não corresponde ao segredo provisionado para este operador."
+                );
+            }
+        }
+
+        boolean valid = requireTotpService().verifyCode(storedSecret, body.code(), Instant.now());
         if (!valid) {
             throw new SteveException.BadRequest("Código TOTP inválido ou expirado.");
         }
-        return Map.of("username", username, "verified", true);
+        markTotpEnabled(user.username());
+        return Map.of("username", user.username(), "verified", true, "enabled", true);
+    }
+
+    private void storeTotpSecret(String username, String secretBase32) {
+        DSLContext dsl = dslProvider == null ? null : dslProvider.getIfAvailable();
+        if (dsl != null) {
+            dsl.execute(
+                "INSERT INTO web_user_totp (username, secret_base32, enabled) VALUES (?, ?, FALSE) "
+                    + "ON DUPLICATE KEY UPDATE secret_base32 = VALUES(secret_base32), enabled = FALSE, "
+                    + "enrolled_at = CURRENT_TIMESTAMP(6)",
+                username,
+                secretBase32
+            );
+        } else {
+            standaloneTotpSecrets.put(username, secretBase32);
+        }
+    }
+
+    private String loadTotpSecret(String username) {
+        DSLContext dsl = dslProvider == null ? null : dslProvider.getIfAvailable();
+        if (dsl != null) {
+            Record rec = dsl.fetchOne(
+                "SELECT secret_base32 FROM web_user_totp WHERE username = ?",
+                username
+            );
+            return rec == null ? null : rec.get("secret_base32", String.class);
+        }
+        return standaloneTotpSecrets.get(username);
+    }
+
+    private void markTotpEnabled(String username) {
+        DSLContext dsl = dslProvider == null ? null : dslProvider.getIfAvailable();
+        if (dsl != null) {
+            dsl.execute(
+                "UPDATE web_user_totp SET enabled = TRUE WHERE username = ?",
+                username
+            );
+        }
+    }
+
+    private static String normalizeBase32(String value) {
+        return value.trim().replace("=", "").toUpperCase(Locale.ROOT);
     }
 
     private TotpService requireTotpService() {
@@ -164,7 +244,7 @@ public class WebUsersRestController {
     }
 
     public record VerifyTotpRequest(
-        @NotBlank(message = "Informe o segredo TOTP Base32.") String secretBase32,
+        String secretBase32,
         @NotBlank(message = "Informe o código de 6 dígitos.") String code
     ) {
     }

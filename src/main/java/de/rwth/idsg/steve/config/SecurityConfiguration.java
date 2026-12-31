@@ -117,6 +117,7 @@ public class SecurityConfiguration {
                         "/error",
                         "/static/**",
                         "/actuator/health/**",
+                        prefix + "/signin",
                         SteveProperties.CXF_MAPPING + "/**",
                         WebSocketConfiguration.PATH_INFIX + "**",
                         "/WEB-INF/views/**" // https://github.com/spring-projects/spring-security/issues/13285#issuecomment-1579097065
@@ -124,8 +125,8 @@ public class SecurityConfiguration {
                     // B-10: Prometheus scrape endpoint restricted to ADMIN
                     .requestMatchers("/actuator/prometheus")
                         .hasAuthority(Roles.ADMIN)
-                    // C-01: RBAC rules for /manager/**
-                    .requestMatchers(prefix + "/settings/**", prefix + "/about/**")
+                    // C-01 / V3-003: RBAC rules for /manager/**
+                    .requestMatchers(prefix + "/settings/**", prefix + "/about/**", prefix + "/log/**")
                         .hasAuthority(Roles.ADMIN)
                     .requestMatchers(prefix + "/operations/**")
                         .hasAnyAuthority(Roles.ADMIN, Roles.OPERADOR)
@@ -146,6 +147,7 @@ public class SecurityConfiguration {
                     ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN
                 ))
             )
+            .addFilterBefore(new AdminLoginRateLimitFilter(), UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(new TenantWebFilter(), UsernamePasswordAuthenticationFilter.class)
             // SOAP stations are making POST calls for communication. even though the following path is permitted for
             // all access, there is a global default behaviour from spring security: enable CSRF for all POSTs.
@@ -153,7 +155,13 @@ public class SecurityConfiguration {
             .csrf(c -> c.ignoringRequestMatchers(SteveProperties.CXF_MAPPING + "/**"))
             .sessionManagement(req -> req.invalidSessionUrl(prefix + "/signin"))
             .formLogin(req -> req.loginPage(prefix + "/signin").permitAll())
-            .logout(req -> req.logoutUrl(prefix + "/signout"));
+            .logout(req -> req
+                .logoutUrl(prefix + "/signout")
+                .logoutSuccessUrl(prefix + "/signin?logout")
+                .invalidateHttpSession(true)
+                .deleteCookies("JSESSIONID")
+                .permitAll()
+            );
 
         AuditService auditService = auditServiceProvider.getIfAvailable();
         if (auditService != null) {

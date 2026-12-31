@@ -18,8 +18,10 @@
  */
 package de.rwth.idsg.steve.web.controller;
 
+import de.rwth.idsg.steve.identity.Roles;
 import de.rwth.idsg.steve.utils.LogFileRetriever;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +44,7 @@ import java.util.stream.Stream;
  */
 @Slf4j
 @Controller
+@PreAuthorize("hasAuthority('" + Roles.ADMIN + "')")
 @RequestMapping(value = "/manager")
 public class LogController {
 
