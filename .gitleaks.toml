@@ -1,0 +1,17 @@
+title = "Projeto EV Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic unit-test literal in historical commit 2c795e2 (SecurityAuditRemediationTest)"
+condition = "AND"
+commits = [
+    "2c795e286e409d219da18c41c9992dbcd426a9b1"
+]
+paths = [
+    '''^src/test/java/de/rwth/idsg/steve/security/SecurityAuditRemediationTest\.java$'''
+]
+regexes = [
+    '''a1b2c3d4[a-z0-9]{28}'''
+]
