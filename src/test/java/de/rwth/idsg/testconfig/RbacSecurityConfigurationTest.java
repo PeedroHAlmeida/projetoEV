@@ -76,11 +76,27 @@ public class RbacSecurityConfigurationTest {
 
     @Test
     @WithMockUser(authorities = Roles.ADMIN)
-    public void adminCanAccessOperationsWebUsersAndSettings() throws Exception {
+    public void adminCanAccessOperationsWebUsersLogsAndSettings() throws Exception {
         mockMvc().perform(post("/api/v1/operations/Reset")).andExpect(status().isOk());
         mockMvc().perform(get("/api/v1/webUsers")).andExpect(status().isOk());
         mockMvc().perform(get("/manager/settings")).andExpect(status().isOk());
+        mockMvc().perform(get("/manager/log")).andExpect(status().isOk());
+        mockMvc().perform(get("/manager/log/raw")).andExpect(status().isOk());
         mockMvc().perform(post("/manager/operations/v16/Reset").with(csrf())).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(authorities = Roles.ADMIN)
+    public void postSignoutWithCsrfRedirectsToSigninLogout() throws Exception {
+        mockMvc().perform(post("/manager/signout").with(csrf()))
+            .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    public void anonymousCanViewSigninLogoutAndRateLimitedPages() throws Exception {
+        mockMvc().perform(get("/manager/signin")).andExpect(status().isOk());
+        mockMvc().perform(get("/manager/signin?logout")).andExpect(status().isOk());
+        mockMvc().perform(get("/manager/signin?rateLimited")).andExpect(status().isOk());
     }
 
     @Test
@@ -92,6 +108,8 @@ public class RbacSecurityConfigurationTest {
             .andExpect(status().isForbidden())
             .andExpect(content().string(org.hamcrest.Matchers.containsString("Acesso negado")));
         mockMvc().perform(get("/manager/settings")).andExpect(status().isForbidden());
+        mockMvc().perform(get("/manager/log")).andExpect(status().isForbidden());
+        mockMvc().perform(get("/manager/log/raw")).andExpect(status().isForbidden());
     }
 
     @Test
@@ -102,6 +120,8 @@ public class RbacSecurityConfigurationTest {
         mockMvc().perform(post("/api/v1/operations/Reset")).andExpect(status().isForbidden());
         mockMvc().perform(post("/api/v1/ocppTags")).andExpect(status().isForbidden());
         mockMvc().perform(post("/manager/home").with(csrf())).andExpect(status().isForbidden());
+        mockMvc().perform(get("/manager/log")).andExpect(status().isForbidden());
+        mockMvc().perform(get("/manager/log/raw")).andExpect(status().isForbidden());
     }
 
     @Test
@@ -110,6 +130,7 @@ public class RbacSecurityConfigurationTest {
         mockMvc().perform(get("/api/v1/transactions")).andExpect(status().isOk());
         mockMvc().perform(post("/api/v1/operations/Reset")).andExpect(status().isForbidden());
         mockMvc().perform(get("/manager/operations/v16/Reset")).andExpect(status().isForbidden());
+        mockMvc().perform(get("/manager/log")).andExpect(status().isForbidden());
     }
 
     @Test
@@ -186,6 +207,21 @@ public class RbacSecurityConfigurationTest {
 
         @GetMapping("/manager/settings")
         public String managerSettings() {
+            return "ok";
+        }
+
+        @GetMapping("/manager/log")
+        public String managerLog() {
+            return "ok";
+        }
+
+        @GetMapping("/manager/log/raw")
+        public String managerLogRaw() {
+            return "ok";
+        }
+
+        @GetMapping("/manager/signin")
+        public String managerSignin() {
             return "ok";
         }
 
