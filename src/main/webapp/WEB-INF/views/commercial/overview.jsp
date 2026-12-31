@@ -85,7 +85,7 @@
             <tr>
                 <th>ID</th>
                 <th>Nome</th>
-                <th>Cidade / UF</th>
+                <th>Horário</th>
                 <th>Acesso</th>
                 <th>Potência Máx. (kW)</th>
             </tr>
@@ -95,7 +95,7 @@
                 <tr>
                     <td><c:out value="${loc.locationId()}"/></td>
                     <td><c:out value="${loc.name()}"/></td>
-                    <td><c:out value="${loc.city()}"/> / <c:out value="${loc.state()}"/></td>
+                    <td><c:out value="${loc.openingHours()}"/></td>
                     <td><c:out value="${loc.accessType()}"/></td>
                     <td><c:out value="${loc.maxPowerKw()}"/></td>
                 </tr>

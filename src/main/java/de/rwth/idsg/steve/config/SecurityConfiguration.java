@@ -77,6 +77,7 @@ public class SecurityConfiguration {
                 req -> req
                     .requestMatchers(
                         "/", // we have RootRedirectController to redirect "/" to "/manager"
+                        "/error",
                         "/static/**",
                         "/actuator/health/**",
                         SteveProperties.CXF_MAPPING + "/**",
