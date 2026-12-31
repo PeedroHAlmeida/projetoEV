@@ -22,27 +22,27 @@
 <div class="content">
 <div class="tileWrapper">
 	<a class="tileRow1" href="${ctxPath}/manager/chargepoints">
-		Number of<br>Charge Points
+		<spring:message code="home.numChargePoints" htmlEscape="false" text="Total de<br>Estações de Recarga"/>
 		<span class="base formatNumber">${stats.numChargeBoxes}</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/ocppTags">
-		Number of<br>OCPP Tags
+		<spring:message code="home.numOcppTags" htmlEscape="false" text="Total de<br>Tags OCPP / RFID"/>
 		<span class="base formatNumber">${stats.numOcppTags}</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/users">
-		Number of<br>Users
+		<spring:message code="home.numUsers" htmlEscape="false" text="Total de<br>Usuários"/>
 		<span class="base formatNumber">${stats.numUsers}</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/reservations">
-		Number of<br>Active Reservations
+		<spring:message code="home.numReservations" htmlEscape="false" text="Total de<br>Reservas Ativas"/>
 		<span class="base formatNumber">${stats.numReservations}</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/transactions">
-		Number of<br>Active Transactions
+		<spring:message code="home.numTransactions" htmlEscape="false" text="Total de<br>Transações Ativas"/>
 		<span class="base formatNumber">${stats.numTransactions}</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/home/ocppJsonStatus">
-		Number of Connected<br>JSON Charge Points
+		<spring:message code="home.connectedJson" htmlEscape="false" text="Estações JSON<br>Conectadas"/>
 		<span class="baseTable">
 			<span class="baseRow">
 				<span class="baseCell">OCPP 1.2 :</span>
@@ -59,24 +59,24 @@
 		</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/chargepoints">
-		Received Heartbeats
+		<spring:message code="home.heartbeats" text="Heartbeats Recebidos"/>
 		<span class="baseTable">
 			<span class="baseRow">
-				<span class="baseCell">Today :</span>
+				<span class="baseCell"><spring:message code="home.today" text="Hoje :"/></span>
 				<span class="baseCell formatNumber">${stats.heartbeatToday}</span>
 			</span>
 			<span class="baseRow">
-				<span class="baseCell">Yesterday :</span>
+				<span class="baseCell"><spring:message code="home.yesterday" text="Ontem :"/></span>
 				<span class="baseCell formatNumber">${stats.heartbeatYesterday}</span>
 			</span>
 			<span class="baseRow">
-				<span class="baseCell">Earlier :</span>
+				<span class="baseCell"><spring:message code="home.earlier" text="Anteriores :"/></span>
 				<span class="baseCell formatNumber">${stats.heartbeatEarlier}</span>
 			</span>
 		</span>
 	</a>
 	<a class="tileRow1" href="${ctxPath}/manager/home/connectorStatus">
-		Connector Status
+		<spring:message code="home.connectorStatus" text="Status dos Conectores"/>
 		<span class="baseTable">
 			<c:forEach items="${stats.statusCountMap}" var="it">
 				<span class="baseRow">
