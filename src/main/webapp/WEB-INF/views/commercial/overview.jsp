@@ -21,7 +21,12 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" language="java" %>
 <%@ include file="../00-header.jsp" %>
 <div class="content">
-    <section><span><spring:message code="commercial.title" text="Painel Comercial — Projeto EV"/></span></section>
+    <div class="ev-page-header" style="margin-bottom: 20px;">
+        <div>
+            <h1 class="ev-page-title"><spring:message code="commercial.title" text="Painel Comercial — Projeto EV"/></h1>
+            <p class="ev-page-subtitle"><spring:message code="commercial.subtitle" text="Indicadores consolidados de tarifas, motoristas, carteiras, cobranças e locais ativos"/></p>
+        </div>
+    </div>
 
     <div class="commercial-grid" aria-label="<spring:message code='commercial.kpis' text='Indicadores comerciais'/>">
         <div class="commercial-card">
@@ -40,7 +45,7 @@
             <h3><spring:message code="commercial.charges" text="Cobranças processadas"/></h3>
             <div class="commercial-metric"><c:out value="${chargeCount}"/></div>
         </div>
-        <div class="commercial-card">
+        <div class="commercial-card is-highlight">
             <h3><spring:message code="commercial.paymentsToday" text="Pagamentos confirmados hoje"/></h3>
             <div class="commercial-metric"><c:out value="${confirmedAmountFormatted}"/></div>
             <small class="commercial-sub">
@@ -66,21 +71,21 @@
             <c:forEach var="loc" items="${locations}">
                 <tr>
                     <td><c:out value="${loc.locationId()}"/></td>
-                    <td><c:out value="${loc.name()}"/></td>
+                    <td style="font-weight: 500;"><c:out value="${loc.name()}"/></td>
                     <td><c:out value="${loc.openingHours()}"/></td>
                     <td>
                         <c:choose>
-                            <c:when test="${loc.accessType().name() == 'PUBLIC'}"><spring:message code="commercial.access.public" text="Público"/></c:when>
-                            <c:when test="${loc.accessType().name() == 'PRIVATE'}"><spring:message code="commercial.access.private" text="Privado"/></c:when>
-                            <c:otherwise><c:out value="${loc.accessType()}"/></c:otherwise>
+                            <c:when test="${loc.accessType().name() == 'PUBLIC'}"><span class="ev-badge ev-badge-success"><spring:message code="commercial.access.public" text="Público"/></span></c:when>
+                            <c:when test="${loc.accessType().name() == 'PRIVATE'}"><span class="ev-badge ev-badge-neutral"><spring:message code="commercial.access.private" text="Privado"/></span></c:when>
+                            <c:otherwise><span class="ev-badge ev-badge-neutral"><c:out value="${loc.accessType()}"/></span></c:otherwise>
                         </c:choose>
                     </td>
-                    <td><c:out value="${loc.maxPowerKw()}"/></td>
+                    <td style="font-family: var(--ev-font-mono);"><c:out value="${loc.maxPowerKw()}"/>&nbsp;kW</td>
                 </tr>
             </c:forEach>
             <c:if test="${empty locations}">
                 <tr>
-                    <td colspan="5"><spring:message code="commercial.locationsEmpty" text="Nenhum local cadastrado até o momento."/></td>
+                    <td colspan="5" style="color: var(--ev-ink-muted);"><spring:message code="commercial.locationsEmpty" text="Nenhum local cadastrado até o momento."/></td>
                 </tr>
             </c:if>
             </tbody>

@@ -3,131 +3,163 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Projeto EV — Painel Administrativo SPA</title>
+  <title>Projeto EV — Painel do Operador</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="header">
-    <div>
-      <h1 data-i18n="title">Projeto EV — Painel do Operador</h1>
-      <p class="subtitle" data-i18n="subtitle">Gestão multi-tenant de estações OCPP, tarifas, frotas e SLA em tempo real</p>
-    </div>
-    <div class="controls">
-      <label for="tenant-select" class="sr-only">Tenant</label>
-      <select id="tenant-select" aria-label="Selecionar tenant">
-        <option value="1">Tenant 1 — Projeto EV</option>
-        <option value="2">Tenant 2 — Parceiro B2B</option>
-      </select>
-      <label for="lang-select" class="sr-only">Idioma</label>
-      <select id="lang-select" aria-label="Selecionar idioma">
-        <option value="pt-BR">PT-BR</option>
-        <option value="en">EN</option>
-        <option value="es">ES</option>
-      </select>
-      <button id="btn-op-logout" type="button" class="btn secondary hidden" data-i18n="btnLogout">Sair</button>
-    </div>
-  </header>
-
-  <main class="layout">
-    <nav class="sidebar" aria-label="Seções administrativas">
-      <button class="nav-btn active" data-view="dashboard" data-i18n="navDashboard">Visão Geral</button>
-      <button class="nav-btn" data-view="stations" data-i18n="navStations">Console OCPP</button>
-      <button class="nav-btn" data-view="locations" data-i18n="navLocations">Locais &amp; Tarifas</button>
-      <button class="nav-btn" data-view="sla" data-i18n="navSla">SLA &amp; Tempo Real</button>
-    </nav>
-
-    <section class="content">
-      <div id="global-alert" class="alert hidden" role="status" aria-live="polite"></div>
-
-      <section id="auth-card" class="card auth-card" aria-labelledby="op-auth-title">
-        <h2 id="op-auth-title" data-i18n="authTitle">Autenticação da API do Operador</h2>
-        <p class="muted" data-i18n="authHelp">Informe seu usuário operador e chave de API para consultar locais, relatórios e enviar comandos OCPP.</p>
-        <form id="op-auth-form" class="form-grid">
-          <div>
-            <label for="op-user" data-i18n="authUser">Usuário operador</label>
-            <input id="op-user" type="text" required autocomplete="username" placeholder="admin" />
-          </div>
-          <div>
-            <label for="op-secret" data-i18n="authSecret">Chave de API</label>
-            <input id="op-secret" type="password" required autocomplete="current-password" placeholder="Chave de API" />
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn" data-i18n="authSubmit">Conectar ao CSMS</button>
-          </div>
-        </form>
-      </section>
-
-      <div id="view-dashboard" class="view">
-        <h2 data-i18n="navDashboard">Visão Geral</h2>
-        <div class="kpi-grid">
-          <article class="kpi">
-            <span data-i18n="kpiRealtime">Stream SSE</span>
-            <strong id="sse-status" class="status-warn">Desconectado</strong>
-          </article>
-          <article class="kpi">
-            <span data-i18n="kpiLocations">Locais Ativos</span>
-            <strong id="kpi-locations">—</strong>
-          </article>
-          <article class="kpi">
-            <span data-i18n="kpiStations">Estações OCPP</span>
-            <strong id="kpi-stations">—</strong>
-          </article>
-          <article class="kpi">
-            <span data-i18n="kpiTenant">Tenant Selecionado</span>
-            <strong id="kpi-tenant">1</strong>
-          </article>
-        </div>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Seções administrativas">
+      <div class="sidebar-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+        </span>
+        <span class="brand-name">Projeto EV</span>
+        <span class="brand-tag">Operador</span>
       </div>
 
-      <div id="view-stations" class="view hidden">
-        <h2 data-i18n="navStations">Console OCPP</h2>
-        <form id="ocpp-reset-form" class="card">
-          <label for="op-cbid">ChargeBox ID</label>
-          <input id="op-cbid" type="text" required placeholder="EV-SP-AC-001" />
-          <label for="op-type" data-i18n="resetTypeLabel">Tipo de Reset</label>
-          <select id="op-type">
-            <option value="Soft">Soft Reset</option>
-            <option value="Hard">Hard Reset</option>
+      <nav class="sidebar-nav">
+        <button class="nav-btn active" data-view="dashboard" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span data-i18n="navDashboard">Visão Geral</span>
+        </button>
+        <button class="nav-btn" data-view="stations" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span data-i18n="navStations">Console OCPP</span>
+        </button>
+        <button class="nav-btn" data-view="locations" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span data-i18n="navLocations">Locais &amp; Tarifas</span>
+        </button>
+        <button class="nav-btn" data-view="sla" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span data-i18n="navSla">SLA &amp; Tempo Real</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="workspace">
+      <header class="header">
+        <div class="header-titles">
+          <h1 data-i18n="title">Projeto EV — Painel do Operador</h1>
+          <p class="subtitle" data-i18n="subtitle">Gestão multi-tenant de estações OCPP, tarifas, frotas e SLA em tempo real</p>
+        </div>
+        <div class="controls">
+          <label for="tenant-select" class="sr-only">Tenant</label>
+          <select id="tenant-select" aria-label="Selecionar tenant">
+            <option value="1">Tenant 1 — Projeto EV</option>
+            <option value="2">Tenant 2 — Parceiro B2B</option>
           </select>
-          <button type="submit" class="btn" data-i18n="sendCommand">Enviar comando OCPP</button>
-        </form>
-        <div id="op-feedback" class="alert hidden" role="status" aria-live="polite"></div>
-      </div>
-
-      <div id="view-locations" class="view hidden">
-        <h2 data-i18n="navLocations">Locais &amp; Tarifas</h2>
-        <div class="card">
-          <label for="location-search" data-i18n="searchLocations">Filtrar locais por nome</label>
-          <input id="location-search" type="search" placeholder="Digite o nome do local..." />
+          <label for="lang-select" class="sr-only">Idioma</label>
+          <select id="lang-select" aria-label="Selecionar idioma">
+            <option value="pt-BR">PT-BR</option>
+            <option value="en">EN</option>
+            <option value="es">ES</option>
+          </select>
+          <button id="btn-op-logout" type="button" class="btn secondary hidden" data-i18n="btnLogout">Sair</button>
         </div>
-        <ul id="locations-list" class="list">
-          <li class="muted" data-i18n="locationsEmpty">Conecte-se ao CSMS para listar os locais ativos.</li>
-        </ul>
-      </div>
+      </header>
 
-      <div id="view-sla" class="view hidden">
-        <h2 data-i18n="navSla">SLA &amp; Tempo Real</h2>
-        <div class="card">
-          <div class="toolbar">
-            <h3 data-i18n="slaReportTitle">Resumo Operacional (Últimos 30 dias)</h3>
-            <button id="btn-refresh-sla" type="button" class="btn secondary" data-i18n="btnRefresh">Atualizar</button>
+      <main class="content">
+        <div id="global-alert" class="alert hidden" role="status" aria-live="polite"></div>
+
+        <section id="auth-card" class="card auth-card" aria-labelledby="op-auth-title">
+          <h2 id="op-auth-title" data-i18n="authTitle">Autenticação da API do Operador</h2>
+          <p class="muted" data-i18n="authHelp">Informe seu usuário operador e chave de API para consultar locais, relatórios e enviar comandos OCPP.</p>
+          <form id="op-auth-form" class="form-grid">
+            <div>
+              <label for="op-user" data-i18n="authUser">Usuário operador</label>
+              <input id="op-user" type="text" required autocomplete="username" placeholder="admin" />
+            </div>
+            <div>
+              <label for="op-secret" data-i18n="authSecret">Chave de API</label>
+              <input id="op-secret" type="password" required autocomplete="current-password" placeholder="Chave de API" />
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn" data-i18n="authSubmit">Conectar ao CSMS</button>
+            </div>
+          </form>
+        </section>
+
+        <div id="view-dashboard" class="view">
+          <h2 class="section-heading" data-i18n="navDashboard">Visão Geral</h2>
+          <div class="kpi-grid">
+            <article class="kpi">
+              <span data-i18n="kpiRealtime">Stream SSE</span>
+              <strong id="sse-status" class="status-warn">Desconectado</strong>
+            </article>
+            <article class="kpi">
+              <span data-i18n="kpiLocations">Locais Ativos</span>
+              <strong id="kpi-locations">—</strong>
+            </article>
+            <article class="kpi">
+              <span data-i18n="kpiStations">Estações OCPP</span>
+              <strong id="kpi-stations">—</strong>
+            </article>
+            <article class="kpi">
+              <span data-i18n="kpiTenant">Tenant Selecionado</span>
+              <strong id="kpi-tenant">1</strong>
+            </article>
           </div>
-          <ul id="sla-summary-list" class="list">
-            <li class="muted" data-i18n="slaEmpty">Conecte-se ao CSMS para carregar o resumo operacional.</li>
+        </div>
+
+        <div id="view-stations" class="view hidden">
+          <h2 class="section-heading" data-i18n="navStations">Console OCPP</h2>
+          <form id="ocpp-reset-form" class="card form-stack">
+            <div class="field">
+              <label for="op-cbid">ChargeBox ID</label>
+              <input id="op-cbid" type="text" required placeholder="EV-SP-AC-001" />
+            </div>
+            <div class="field">
+              <label for="op-type" data-i18n="resetTypeLabel">Tipo de Reset</label>
+              <select id="op-type">
+                <option value="Soft">Soft Reset</option>
+                <option value="Hard">Hard Reset</option>
+              </select>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn" data-i18n="sendCommand">Enviar comando OCPP</button>
+            </div>
+          </form>
+          <div id="op-feedback" class="alert hidden" role="status" aria-live="polite"></div>
+        </div>
+
+        <div id="view-locations" class="view hidden">
+          <h2 class="section-heading" data-i18n="navLocations">Locais &amp; Tarifas</h2>
+          <div class="card">
+            <label for="location-search" data-i18n="searchLocations">Filtrar locais por nome</label>
+            <input id="location-search" type="search" placeholder="Digite o nome do local..." />
+          </div>
+          <ul id="locations-list" class="list">
+            <li class="muted" data-i18n="locationsEmpty">Conecte-se ao CSMS para listar os locais ativos.</li>
           </ul>
         </div>
-        <div class="card">
-          <div class="toolbar">
-            <h3 data-i18n="liveEventsTitle">Eventos em Tempo Real (SSE)</h3>
-            <button id="btn-reconnect-sse" type="button" class="btn secondary" data-i18n="btnReconnect">Reconectar SSE</button>
+
+        <div id="view-sla" class="view hidden">
+          <h2 class="section-heading" data-i18n="navSla">SLA &amp; Tempo Real</h2>
+          <div class="card">
+            <div class="toolbar">
+              <h3 data-i18n="slaReportTitle">Resumo Operacional (Últimos 30 dias)</h3>
+              <button id="btn-refresh-sla" type="button" class="btn secondary" data-i18n="btnRefresh">Atualizar</button>
+            </div>
+            <ul id="sla-summary-list" class="list">
+              <li class="muted" data-i18n="slaEmpty">Conecte-se ao CSMS para carregar o resumo operacional.</li>
+            </ul>
           </div>
-          <ul id="sse-feed" class="list" aria-live="polite">
-            <li class="muted" data-i18n="sseEmpty">Aguardando eventos das estações...</li>
-          </ul>
+          <div class="card">
+            <div class="toolbar">
+              <h3 data-i18n="liveEventsTitle">Eventos em Tempo Real (SSE)</h3>
+              <button id="btn-reconnect-sse" type="button" class="btn secondary" data-i18n="btnReconnect">Reconectar SSE</button>
+            </div>
+            <ul id="sse-feed" class="list mono-list" aria-live="polite">
+              <li class="muted" data-i18n="sseEmpty">Aguardando eventos das estações...</li>
+            </ul>
+          </div>
         </div>
-      </div>
-    </section>
-  </main>
+      </main>
+    </div>
+  </div>
 
   <script src="./app.js" defer></script>
 </body>

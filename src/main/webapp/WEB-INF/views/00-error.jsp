@@ -20,19 +20,26 @@
 --%>
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" language="java" %>
 <%@ include file="00-header.jsp" %>
-<div class="error">
-    <h3><spring:message code="error.heading" text="Erro:"/></h3>
-    <p><c:out value="${exception}"/></p>
+<div class="ev-error-card">
+    <div class="ev-error-header">
+        <span class="ev-error-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </span>
+        <div>
+            <h2 style="margin:0;font-size:17px;"><spring:message code="error.heading" text="Erro na operação"/></h2>
+        </div>
+    </div>
+
+    <div class="ev-error-detail"><c:out value="${exception}"/></div>
+
     <c:if test="${not empty exception.cause}">
-        <h3><spring:message code="error.reason" text="Motivo:"/></h3>
-        <p><c:out value="${exception.cause}"/></p>
+        <div class="ev-sub-heading"><spring:message code="error.reason" text="Motivo técnico"/></div>
+        <div class="ev-error-detail"><c:out value="${exception.cause}"/></div>
     </c:if>
-    <br>
-    <p>
-        <spring:message code="error.youCan" text="Você pode"/>
-        <a href="javascript:window.history.back()"><spring:message code="error.goBack" text="voltar à página anterior"/></a>
-        <spring:message code="error.orMoreDetail" text="ou, para mais detalhes,"/>
-        <a href="${ctxPath}/manager/log"><spring:message code="error.viewLog" text="visualizar os logs"/></a>.
-    </p>
+
+    <div class="ev-page-actions">
+        <a class="ev-btn ev-btn-secondary" href="javascript:window.history.back()"><spring:message code="error.goBack" text="Voltar à página anterior"/></a>
+        <a class="ev-btn ev-btn-primary" href="${ctxPath}/manager/log"><spring:message code="error.viewLog" text="Visualizar os logs"/></a>
+    </div>
 </div>
 <%@ include file="00-footer.jsp" %>
