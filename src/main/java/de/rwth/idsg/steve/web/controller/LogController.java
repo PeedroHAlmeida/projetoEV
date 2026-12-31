@@ -21,6 +21,7 @@ package de.rwth.idsg.steve.web.controller;
 import de.rwth.idsg.steve.utils.LogFileRetriever;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
@@ -30,7 +31,10 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * @author Sevket Goekay <sevketgokay@gmail.com>
@@ -41,15 +45,34 @@ import java.util.Optional;
 @RequestMapping(value = "/manager")
 public class LogController {
 
+    private static final int MAX_PREVIEW_LINES = 500;
+
     @GetMapping("/log")
-    public void log(HttpServletResponse response) {
-        response.setContentType("text/plain");
+    public String logPage(Model model) {
+        Optional<Path> pathOpt = LogFileRetriever.INSTANCE.getPath();
+        if (pathOpt.isPresent() && Files.isRegularFile(pathOpt.get())) {
+            Path path = pathOpt.get();
+            model.addAttribute("logAvailable", true);
+            model.addAttribute("logFilePath", path.toAbsolutePath().toString());
+            model.addAttribute("logLines", readTailLines(path, MAX_PREVIEW_LINES));
+        } else {
+            model.addAttribute("logAvailable", false);
+            model.addAttribute("logFilePath", "");
+            model.addAttribute("logLines", "");
+        }
+        return "log";
+    }
+
+    @GetMapping("/log/raw")
+    public void logRaw(HttpServletResponse response) {
+        response.setContentType("text/plain;charset=UTF-8");
 
         try (PrintWriter writer = response.getWriter()) {
             Optional<Path> p = LogFileRetriever.INSTANCE.getPath();
-            if (p.isPresent()) {
-                Files.lines(p.get(), StandardCharsets.UTF_8)
-                     .forEach(writer::println);
+            if (p.isPresent() && Files.isRegularFile(p.get())) {
+                try (Stream<String> lines = Files.lines(p.get(), StandardCharsets.UTF_8)) {
+                    lines.forEach(writer::println);
+                }
             } else {
                 writer.write(LogFileRetriever.INSTANCE.getErrorMessage());
             }
@@ -60,6 +83,22 @@ public class LogController {
 
     public String getLogFilePath() {
         return LogFileRetriever.INSTANCE.getLogFilePathOrErrorMessage();
+    }
+
+    private static String readTailLines(Path path, int maxLines) {
+        Deque<String> tail = new ArrayDeque<>(maxLines + 1);
+        try (Stream<String> lines = Files.lines(path, StandardCharsets.UTF_8)) {
+            lines.forEach(line -> {
+                if (tail.size() >= maxLines) {
+                    tail.pollFirst();
+                }
+                tail.addLast(line);
+            });
+        } catch (IOException e) {
+            log.error("Failed reading log file preview", e);
+            return "";
+        }
+        return String.join("\n", tail);
     }
 
 }

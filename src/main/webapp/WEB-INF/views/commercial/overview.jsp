@@ -21,42 +21,45 @@
 <%@ page contentType="text/html;charset=UTF-8" pageEncoding="UTF-8" language="java" %>
 <%@ include file="../00-header.jsp" %>
 <div class="content">
-    <section><span>Painel Comercial — Projeto EV</span></section>
+    <section><span><spring:message code="commercial.title" text="Painel Comercial — Projeto EV"/></span></section>
 
-    <div class="commercial-grid" aria-label="Indicadores comerciais">
+    <div class="commercial-grid" aria-label="<spring:message code='commercial.kpis' text='Indicadores comerciais'/>">
         <div class="commercial-card">
-            <h3>Tarifas cadastradas</h3>
+            <h3><spring:message code="commercial.tariffs" text="Tarifas cadastradas"/></h3>
             <div class="commercial-metric"><c:out value="${tariffCount}"/></div>
         </div>
         <div class="commercial-card">
-            <h3>Motoristas cadastrados</h3>
+            <h3><spring:message code="commercial.customers" text="Motoristas cadastrados"/></h3>
             <div class="commercial-metric"><c:out value="${customerCount}"/></div>
         </div>
         <div class="commercial-card">
-            <h3>Carteiras pré-pagas</h3>
+            <h3><spring:message code="commercial.wallets" text="Carteiras pré-pagas"/></h3>
             <div class="commercial-metric"><c:out value="${walletCount}"/></div>
         </div>
         <div class="commercial-card">
-            <h3>Cobranças processadas</h3>
+            <h3><spring:message code="commercial.charges" text="Cobranças processadas"/></h3>
             <div class="commercial-metric"><c:out value="${chargeCount}"/></div>
         </div>
         <div class="commercial-card">
-            <h3>Pagamentos confirmados hoje</h3>
+            <h3><spring:message code="commercial.paymentsToday" text="Pagamentos confirmados hoje"/></h3>
             <div class="commercial-metric"><c:out value="${confirmedAmountFormatted}"/></div>
-            <small class="commercial-sub"><c:out value="${reconciliation.totalConfirmed()} ${confirmedLabel} · ${reconciliation.totalPending()} ${pendingLabel}"/></small>
+            <small class="commercial-sub">
+                <c:out value="${reconciliation.totalConfirmed()}"/>&nbsp;<spring:message code="commercial.confirmed" text="confirmado(s)"/> &middot;
+                <c:out value="${reconciliation.totalPending()}"/>&nbsp;<spring:message code="commercial.pending" text="pendente(s)"/>
+            </small>
         </div>
     </div>
 
-    <section><span>Locais de Recarga</span></section>
+    <section><span><spring:message code="commercial.locationsTitle" text="Locais de Recarga"/></span></section>
     <div class="table-responsive">
         <table class="res">
             <thead>
             <tr>
                 <th>ID</th>
-                <th>Nome</th>
-                <th>Horário de Funcionamento</th>
-                <th>Tipo de Acesso</th>
-                <th>Potência Máx. (kW)</th>
+                <th><spring:message code="commercial.col.name" text="Nome"/></th>
+                <th><spring:message code="commercial.col.hours" text="Horário de Funcionamento"/></th>
+                <th><spring:message code="commercial.col.access" text="Tipo de Acesso"/></th>
+                <th><spring:message code="commercial.col.maxPower" text="Potência Máx. (kW)"/></th>
             </tr>
             </thead>
             <tbody>
@@ -67,8 +70,8 @@
                     <td><c:out value="${loc.openingHours()}"/></td>
                     <td>
                         <c:choose>
-                            <c:when test="${loc.accessType().name() == 'PUBLIC'}">Público</c:when>
-                            <c:when test="${loc.accessType().name() == 'PRIVATE'}">Privado</c:when>
+                            <c:when test="${loc.accessType().name() == 'PUBLIC'}"><spring:message code="commercial.access.public" text="Público"/></c:when>
+                            <c:when test="${loc.accessType().name() == 'PRIVATE'}"><spring:message code="commercial.access.private" text="Privado"/></c:when>
                             <c:otherwise><c:out value="${loc.accessType()}"/></c:otherwise>
                         </c:choose>
                     </td>
@@ -77,7 +80,7 @@
             </c:forEach>
             <c:if test="${empty locations}">
                 <tr>
-                    <td colspan="5">Nenhum local cadastrado até o momento.</td>
+                    <td colspan="5"><spring:message code="commercial.locationsEmpty" text="Nenhum local cadastrado até o momento."/></td>
                 </tr>
             </c:if>
             </tbody>
