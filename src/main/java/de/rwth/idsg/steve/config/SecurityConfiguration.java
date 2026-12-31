@@ -34,6 +34,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -43,9 +44,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
-import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -167,6 +167,7 @@ public class SecurityConfiguration {
     public SecurityFilterChain driverAuthFilterChain(
             HttpSecurity http,
             ObjectProvider<DriverJwtService> driverJwtServiceProvider,
+            ObjectProvider<DSLContext> dslProvider,
             ObjectProvider<AuditService> auditServiceProvider,
             ObjectMapper jacksonObjectMapper) throws Exception {
 
@@ -176,10 +177,12 @@ public class SecurityConfiguration {
         http.securityMatcher(apiBase + "/v1/auth/**", apiBase + "/v1/me/**", apiBase + "/v1/payments/webhooks/**")
             .cors(Customizer.withDefaults())
             .csrf(k -> k.disable())
+            .headers(SecurityConfiguration::applyApiSecurityHeaders)
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .addFilterBefore(new DriverBearerAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new DriverBearerAuthFilter(jwtService, dslProvider), UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(new TenantWebFilter(), DriverBearerAuthFilter.class)
             .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(driverAuthenticationEntryPoint(jacksonObjectMapper))
                 .accessDeniedHandler(apiAccessDeniedHandler(jacksonObjectMapper))
             )
             // C-02 / C-07: Public driver auth & HMAC-verified payment webhooks + isolated MOTORISTA-only /api/v1/me/**
@@ -209,6 +212,7 @@ public class SecurityConfiguration {
         http.securityMatcher(apiBase + "/**")
             .cors(Customizer.withDefaults())
             .csrf(k -> k.disable())
+            .headers(SecurityConfiguration::applyApiSecurityHeaders)
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilter(new BasicAuthenticationFilter(apiAuthenticationManager, apiAuthenticationManager))
             .addFilterAfter(new TenantWebFilter(), BasicAuthenticationFilter.class)
@@ -256,6 +260,7 @@ public class SecurityConfiguration {
         http.securityMatcher("/ocpi/**")
             .cors(Customizer.withDefaults())
             .csrf(k -> k.disable())
+            .headers(SecurityConfiguration::applyApiSecurityHeaders)
             .sessionManagement(k -> k.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(req -> req
                 .anyRequest().hasAuthority("OCPI_PARTNER")
@@ -266,6 +271,31 @@ public class SecurityConfiguration {
             http.addFilterBefore(new OcpiTokenAuthFilter(dsl), UsernamePasswordAuthenticationFilter.class);
         }
         return http.build();
+    }
+
+    private static void applyApiSecurityHeaders(
+            org.springframework.security.config.annotation.web.configurers.HeadersConfigurer<HttpSecurity> headers) {
+        headers
+            .frameOptions(frame -> frame.deny())
+            .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+            .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
+            .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER));
+    }
+
+    private static AuthenticationEntryPoint driverAuthenticationEntryPoint(ObjectMapper jacksonObjectMapper) {
+        return (request, response, authException) -> {
+            HttpStatus status = HttpStatus.UNAUTHORIZED;
+            var apiResponse = ApiControllerAdvice.createResponse(
+                request.getRequestURL().toString(),
+                status,
+                "Autenticação necessária. Informe um token Bearer válido."
+            );
+            response.setStatus(status.value());
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"ProjetoEV\"");
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding("UTF-8");
+            response.getWriter().print(jacksonObjectMapper.writeValueAsString(apiResponse));
+        };
     }
 
     private static AccessDeniedHandler apiAccessDeniedHandler(ObjectMapper jacksonObjectMapper) {

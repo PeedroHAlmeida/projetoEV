@@ -19,7 +19,8 @@
 package de.rwth.idsg.steve.ocpi.web;
 
 import de.rwth.idsg.steve.ocpi.OcpiCpoService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,14 +31,26 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * OCPI 2.2.1 CPO protocol endpoints (/ocpi/**) (C-19).
+ * OCPI 2.2.1 CPO protocol endpoints (/ocpi/**) (C-19 / AF-028).
  */
 @RestController
 @RequestMapping(value = "/ocpi", produces = MediaType.APPLICATION_JSON_VALUE)
-@RequiredArgsConstructor
 public class OcpiCpoController {
 
     private final OcpiCpoService ocpiCpoService;
+    private final String publicBaseUrl;
+
+    @Autowired
+    public OcpiCpoController(
+            OcpiCpoService ocpiCpoService,
+            @Value("${steve.ocpi.public-base-url:https://csms.projetoev.local}") String publicBaseUrl) {
+        this.ocpiCpoService = ocpiCpoService;
+        this.publicBaseUrl = publicBaseUrl == null ? "" : publicBaseUrl.replaceAll("/+$", "");
+    }
+
+    public OcpiCpoController(OcpiCpoService ocpiCpoService) {
+        this(ocpiCpoService, "https://csms.projetoev.local");
+    }
 
     @GetMapping("/versions")
     public ResponseEntity<Map<String, Object>> versions() {
@@ -45,7 +58,7 @@ public class OcpiCpoController {
             "status_code", 1000,
             "status_message", "Success",
             "timestamp", Instant.now().toString(),
-            "data", ocpiCpoService.supportedVersions("")
+            "data", ocpiCpoService.supportedVersions(publicBaseUrl)
         ));
     }
 
@@ -57,7 +70,7 @@ public class OcpiCpoController {
             "timestamp", Instant.now().toString(),
             "data", Map.of(
                 "version", OcpiCpoService.OCPI_VERSION,
-                "endpoints", ocpiCpoService.cpoEndpoints("")
+                "endpoints", ocpiCpoService.cpoEndpoints(publicBaseUrl)
             )
         ));
     }

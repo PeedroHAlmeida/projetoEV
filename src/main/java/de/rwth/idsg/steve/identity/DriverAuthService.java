@@ -19,10 +19,13 @@
 package de.rwth.idsg.steve.identity;
 
 import de.rwth.idsg.steve.SteveException;
-import lombok.RequiredArgsConstructor;
+import de.rwth.idsg.steve.service.MailService;
+import de.rwth.idsg.steve.tenant.TenantContext;
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,23 +38,24 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Driver (customer) registration, email verification, login, refresh rotation, logout,
- * and password reset service (C-02).
+ * and password reset service (C-02 / AF-008 / AF-021 / AF-028).
  *
  * <p>Security invariants:
  * <ul>
- *   <li>Passwords hashed exclusively with BCrypt.</li>
- *   <li>Refresh tokens and verification/reset tokens stored exclusively as SHA-256 hex hashes.</li>
+ *   <li>Passwords hashed exclusively with BCrypt with constant-time dummy verification on login.</li>
+ *   <li>Refresh tokens and verification/reset tokens stored exclusively as SHA-256 hex hashes
+ *       and consumed atomically inside transactions.</li>
  *   <li>Zero PII (email/passwords/tokens) written to logs.</li>
- *   <li>Generic responses on login and forgot-password to prevent email enumeration.</li>
+ *   <li>Generic responses on login (401) and forgot-password to prevent email enumeration.</li>
  * </ul></p>
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class DriverAuthService {
 
     public static final String PURPOSE_VERIFY_EMAIL = "VERIFY_EMAIL";
@@ -59,10 +63,30 @@ public class DriverAuthService {
 
     private static final long VERIFICATION_TTL_SECONDS = 3600L; // 60 minutes
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    // Pre-computed BCrypt hash used to equalize response latency when an email does not exist (AF-008).
+    private static final String DUMMY_BCRYPT_HASH =
+        "$2a$10$7EqJtq98hPqEX7fNZaFWoOHi6cT3dM3wS7u2c0wF8rH9cK9vC1i9u";
 
     private final DSLContext dsl;
     private final PasswordEncoder passwordEncoder;
     private final DriverJwtService jwtService;
+    private final ObjectProvider<MailService> mailServiceProvider;
+
+    @Autowired
+    public DriverAuthService(
+            DSLContext dsl,
+            PasswordEncoder passwordEncoder,
+            DriverJwtService jwtService,
+            ObjectProvider<MailService> mailServiceProvider) {
+        this.dsl = dsl;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.mailServiceProvider = mailServiceProvider;
+    }
+
+    public DriverAuthService(DSLContext dsl, PasswordEncoder passwordEncoder, DriverJwtService jwtService) {
+        this(dsl, passwordEncoder, jwtService, null);
+    }
 
     public record RegisterResult(long accountId, String verificationToken, Instant verificationExpiresAt) {
     }
@@ -76,7 +100,8 @@ public class DriverAuthService {
         PasswordPolicyValidator.requireStrongPassword(rawPassword);
 
         Record existingRec = dsl.fetchOne(
-            "SELECT COUNT(*) FROM customer_account WHERE email = ?",
+            "SELECT COUNT(*) FROM customer_account WHERE tenant_id = ? AND email = ?",
+            tenantId,
             normalizedEmail
         );
         Integer existing = existingRec == null ? 0 : existingRec.get(0, Integer.class);
@@ -86,8 +111,11 @@ public class DriverAuthService {
 
         String passwordHash = passwordEncoder.encode(rawPassword);
         try {
-            // Provision linked OCPP user + virtual idTag so newly registered drivers can charge immediately (AUD-009)
-            dsl.execute("INSERT INTO `user` (e_mail) VALUES (?)", normalizedEmail);
+            // Provision linked OCPP user (with empty non-null first/last name to prevent "null null" in UI — AF-021)
+            dsl.execute(
+                "INSERT INTO `user` (first_name, last_name, e_mail) VALUES ('', '', ?)",
+                normalizedEmail
+            );
             Record userRec = dsl.fetchOne("SELECT LAST_INSERT_ID()");
             Integer userPk = userRec == null ? null : userRec.get(0, Integer.class);
 
@@ -101,7 +129,8 @@ public class DriverAuthService {
             );
 
             Record idRec = dsl.fetchOne(
-                "SELECT customer_id FROM customer_account WHERE email = ?",
+                "SELECT customer_id FROM customer_account WHERE tenant_id = ? AND email = ?",
+                tenantId,
                 normalizedEmail
             );
             Long accountId = idRec == null ? null : idRec.get(0, Long.class);
@@ -130,6 +159,13 @@ public class DriverAuthService {
             Instant expiresAt = Instant.now().plusSeconds(VERIFICATION_TTL_SECONDS);
             insertVerificationToken(accountId, PURPOSE_VERIFY_EMAIL, rawToken, expiresAt);
 
+            sendDriverEmailSafely(
+                normalizedEmail,
+                "Projeto EV — Confirme seu e-mail",
+                "Olá!\n\nUse o código abaixo no aplicativo Projeto EV para ativar sua conta (válido por 60 minutos):\n\n"
+                    + rawToken + "\n\nSe você não solicitou este cadastro, ignore esta mensagem."
+            );
+
             log.info("Registered driver accountId={} tenantId={}", accountId, tenantId);
             return new RegisterResult(accountId, rawToken, expiresAt);
         } catch (DataIntegrityViolationException ex) {
@@ -137,6 +173,7 @@ public class DriverAuthService {
         }
     }
 
+    @Transactional
     public void verifyEmail(String rawToken) {
         long accountId = consumeVerificationToken(rawToken, PURPOSE_VERIFY_EMAIL);
         dsl.execute(
@@ -146,34 +183,46 @@ public class DriverAuthService {
         log.info("Verified email for driver accountId={}", accountId);
     }
 
+    @Transactional
     public TokenPair login(String email, String rawPassword) {
+        return login(email, rawPassword, TenantContext.getTenantId());
+    }
+
+    @Transactional
+    public TokenPair login(String email, String rawPassword, long tenantId) {
         String normalizedEmail = normalizeEmail(email);
+        String candidatePassword = rawPassword == null ? "" : rawPassword;
         Record rec = dsl.fetchOne(
             "SELECT customer_id, password_hash, email_verified, active, tenant_id "
-                + "FROM customer_account WHERE email = ?",
+                + "FROM customer_account WHERE tenant_id = ? AND email = ? LIMIT 1",
+            tenantId,
             normalizedEmail
         );
 
+        // AF-008: Always execute BCrypt verification to mitigate timing-based account enumeration.
+        String storedHash = (rec == null || rec.get("password_hash", String.class) == null)
+            ? DUMMY_BCRYPT_HASH
+            : rec.get("password_hash", String.class);
+        boolean passwordValid = passwordEncoder.matches(candidatePassword, storedHash);
+
         if (rec == null) {
-            throw new SteveException.BadRequest("Credenciais inválidas.");
+            throw new SteveException.Unauthorized("Credenciais inválidas.");
         }
-        String passwordHash = rec.get("password_hash", String.class);
         Boolean verified = rec.get("email_verified", Boolean.class);
         Boolean active = rec.get("active", Boolean.class);
-        if (!Boolean.TRUE.equals(active)
-                || !Boolean.TRUE.equals(verified)
-                || !passwordEncoder.matches(rawPassword, passwordHash)) {
-            throw new SteveException.BadRequest("Credenciais inválidas.");
+        if (!Boolean.TRUE.equals(active) || !Boolean.TRUE.equals(verified) || !passwordValid) {
+            throw new SteveException.Unauthorized("Credenciais inválidas.");
         }
 
         long accountId = rec.get("customer_id", Long.class);
-        long tenantId = rec.get("tenant_id", Long.class);
-        return issueTokenPair(accountId, tenantId);
+        long resolvedTenantId = rec.get("tenant_id", Long.class);
+        return issueTokenPair(accountId, resolvedTenantId);
     }
 
+    @Transactional
     public TokenPair refresh(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
-            throw new SteveException.BadRequest("Token de atualização inválido.");
+            throw new SteveException.Unauthorized("Token de atualização inválido.");
         }
         String hash = sha256Hex(rawRefreshToken);
         Record rec = dsl.fetchOne(
@@ -185,7 +234,7 @@ public class DriverAuthService {
         );
 
         if (rec == null) {
-            throw new SteveException.BadRequest("Token de atualização inválido ou expirado.");
+            throw new SteveException.Unauthorized("Token de atualização inválido ou expirado.");
         }
         long tokenId = rec.get("token_id", Long.class);
         long accountId = rec.get("customer_id", Long.class);
@@ -198,18 +247,22 @@ public class DriverAuthService {
                 || !Boolean.TRUE.equals(active)
                 || expiresTs == null
                 || expiresTs.toInstant().isBefore(Instant.now())) {
-            throw new SteveException.BadRequest("Token de atualização inválido ou expirado.");
+            throw new SteveException.Unauthorized("Token de atualização inválido ou expirado.");
         }
 
-        // Rotate: revoke old refresh token immediately before issuing new pair
-        dsl.execute(
+        // AF-008: Atomic single-use rotation prevents concurrent replay of the same refresh token.
+        int updated = dsl.execute(
             "UPDATE customer_refresh_token SET revoked = TRUE, revoked_at = CURRENT_TIMESTAMP(6) "
-                + "WHERE token_id = ?",
+                + "WHERE token_id = ? AND revoked = FALSE",
             tokenId
         );
+        if (updated != 1) {
+            throw new SteveException.Unauthorized("Token de atualização inválido ou expirado.");
+        }
         return issueTokenPair(accountId, tenantId);
     }
 
+    @Transactional
     public void logout(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             return;
@@ -226,10 +279,17 @@ public class DriverAuthService {
      * Initiates password reset. Returns the raw reset token if the account exists (for email delivery),
      * or null if not found — callers MUST always return a generic success message to avoid enumeration.
      */
+    @Transactional
     public String requestPasswordReset(String email) {
+        return requestPasswordReset(email, TenantContext.getTenantId());
+    }
+
+    @Transactional
+    public String requestPasswordReset(String email, long tenantId) {
         String normalizedEmail = normalizeEmail(email);
         Record idRec = dsl.fetchOne(
-            "SELECT customer_id FROM customer_account WHERE email = ? AND active = TRUE",
+            "SELECT customer_id FROM customer_account WHERE tenant_id = ? AND email = ? AND active = TRUE LIMIT 1",
+            tenantId,
             normalizedEmail
         );
         Long accountId = idRec == null ? null : idRec.get(0, Long.class);
@@ -238,10 +298,17 @@ public class DriverAuthService {
         }
         String rawToken = generateOpaqueToken();
         insertVerificationToken(accountId, PURPOSE_RESET_PASSWORD, rawToken, Instant.now().plusSeconds(VERIFICATION_TTL_SECONDS));
+        sendDriverEmailSafely(
+            normalizedEmail,
+            "Projeto EV — Redefinição de senha",
+            "Olá!\n\nUse o código abaixo no aplicativo Projeto EV para redefinir sua senha (válido por 60 minutos):\n\n"
+                + rawToken + "\n\nSe você não solicitou a redefinição, ignore esta mensagem."
+        );
         log.info("Issued password reset token for driver accountId={}", accountId);
         return rawToken;
     }
 
+    @Transactional
     public void resetPassword(String rawResetToken, String newRawPassword) {
         PasswordPolicyValidator.requireStrongPassword(newRawPassword);
         long accountId = consumeVerificationToken(rawResetToken, PURPOSE_RESET_PASSWORD);
@@ -319,12 +386,32 @@ public class DriverAuthService {
         }
         long tokenId = rec.get("token_id", Long.class);
         long accountId = rec.get("customer_id", Long.class);
-        dsl.execute(
+        // AF-008: Atomic single-use token consumption
+        int updated = dsl.execute(
             "UPDATE customer_verification_token SET consumed = TRUE, consumed_at = CURRENT_TIMESTAMP(6) "
-                + "WHERE token_id = ?",
+                + "WHERE token_id = ? AND consumed = FALSE",
             tokenId
         );
+        if (updated != 1) {
+            throw new SteveException.BadRequest("Token inválido ou expirado.");
+        }
         return accountId;
+    }
+
+    private void sendDriverEmailSafely(String recipientEmail, String subject, String body) {
+        MailService mailService = mailServiceProvider == null ? null : mailServiceProvider.getIfAvailable();
+        if (mailService == null) {
+            return;
+        }
+        try {
+            var settings = mailService.getSettings();
+            if (settings != null && Boolean.TRUE.equals(settings.getEnabled())) {
+                mailService.send(subject, body, List.of(recipientEmail));
+            }
+        } catch (Exception ex) {
+            // Never log recipient email or verification/reset token; never break registration flow if SMTP fails
+            log.warn("Could not dispatch driver transactional email (subject='{}'): {}", subject, ex.getClass().getSimpleName());
+        }
     }
 
     private static String normalizeEmail(String email) {

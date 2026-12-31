@@ -24,21 +24,32 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Thread-safe sliding-window rate limiter and temporary login lockout tracker (C-03).
+ * Thread-safe bounded sliding-window rate limiter with periodic stale-bucket eviction (C-03 / AF-012).
  */
 public class InMemoryRateLimiter {
+
+    public static final int DEFAULT_MAX_KEYS = 50_000;
+    private static final int CLEANUP_INTERVAL = 256;
 
     private final int maxAttempts;
     private final Duration window;
     private final Clock clock;
+    private final int maxKeys;
     private final ConcurrentHashMap<String, Deque<Instant>> attemptsByKey = new ConcurrentHashMap<>();
+    private final AtomicInteger calls = new AtomicInteger(0);
 
     public InMemoryRateLimiter(int maxAttempts, Duration window, Clock clock) {
+        this(maxAttempts, window, clock, DEFAULT_MAX_KEYS);
+    }
+
+    public InMemoryRateLimiter(int maxAttempts, Duration window, Clock clock, int maxKeys) {
         this.maxAttempts = maxAttempts;
         this.window = window;
         this.clock = clock;
+        this.maxKeys = Math.max(100, maxKeys);
     }
 
     public boolean tryAcquire(String key) {
@@ -47,6 +58,12 @@ public class InMemoryRateLimiter {
         }
         Instant now = clock.instant();
         Instant cutoff = now.minus(window);
+        if ((calls.incrementAndGet() % CLEANUP_INTERVAL) == 0 || attemptsByKey.size() > maxKeys) {
+            evictExpired(cutoff);
+        }
+        if (attemptsByKey.size() >= maxKeys && !attemptsByKey.containsKey(key)) {
+            return false;
+        }
         Deque<Instant> bucket = attemptsByKey.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (bucket) {
             while (!bucket.isEmpty() && bucket.peekFirst().isBefore(cutoff)) {
@@ -64,5 +81,22 @@ public class InMemoryRateLimiter {
         if (key != null) {
             attemptsByKey.remove(key);
         }
+    }
+
+    public int trackedKeyCount() {
+        return attemptsByKey.size();
+    }
+
+    private void evictExpired(Instant cutoff) {
+        attemptsByKey.forEach((k, bucket) -> {
+            synchronized (bucket) {
+                while (!bucket.isEmpty() && bucket.peekFirst().isBefore(cutoff)) {
+                    bucket.pollFirst();
+                }
+                if (bucket.isEmpty()) {
+                    attemptsByKey.remove(k, bucket);
+                }
+            }
+        });
     }
 }

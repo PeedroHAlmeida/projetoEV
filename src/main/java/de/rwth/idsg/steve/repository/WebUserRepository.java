@@ -48,4 +48,15 @@ public interface WebUserRepository  {
     WebUserRecord loadUserByUsername(String username);
 
     List<WebUserRecord> findAll();
+
+    default List<WebUserRecord> findPage(int offset, int limit) {
+        List<WebUserRecord> all = findAll();
+        int from = Math.min(Math.max(0, offset), all.size());
+        int to = Math.min(from + Math.max(1, limit), all.size());
+        return all.subList(from, to);
+    }
+
+    default long countAll() {
+        return findAll().size();
+    }
 }

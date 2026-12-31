@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,8 +70,9 @@ public class WalletService {
             customerId
         );
         if (rec == null) {
+            // AF-014: INSERT IGNORE eliminates concurrent duplicate-key race on first wallet access.
             dsl.execute(
-                "INSERT INTO wallet (customer_id, currency, balance) VALUES (?, ?, 0.00)",
+                "INSERT IGNORE INTO wallet (customer_id, currency, balance) VALUES (?, ?, 0.00)",
                 customerId,
                 DEFAULT_CURRENCY
             );
@@ -134,19 +136,39 @@ public class WalletService {
                 + "ORDER BY wl.created_at DESC LIMIT ?",
             customerId,
             safeLimit
-        ).map(rec -> {
-            Timestamp ts = rec.get("created_at", Timestamp.class);
-            return new LedgerEntry(
-                rec.get("entry_id", Long.class),
-                rec.get("entry_type", String.class),
-                normalizeAmount(rec.get("amount", BigDecimal.class)),
-                rec.get("currency", String.class),
-                rec.get("idempotency_key", String.class),
-                rec.get("reference_transaction_pk", Integer.class),
-                rec.get("description", String.class),
-                ts == null ? Instant.EPOCH : ts.toInstant()
-            );
-        });
+        ).map(WalletService::toLedgerEntry);
+    }
+
+    /**
+     * Returns all wallet ledger entries for a customer within {@code [fromInclusive, toExclusive)} (AF-014).
+     */
+    public List<LedgerEntry> listEntriesInPeriod(long customerId, Instant fromInclusive, Instant toExclusive) {
+        return dsl.fetch(
+            "SELECT wl.entry_id, wl.entry_type, wl.amount, wl.currency, wl.idempotency_key, "
+                + "wl.reference_transaction_pk, wl.description, wl.created_at "
+                + "FROM wallet_ledger wl "
+                + "JOIN wallet w ON w.wallet_id = wl.wallet_id "
+                + "WHERE w.customer_id = ? AND wl.created_at >= ? AND wl.created_at < ? "
+                + "ORDER BY wl.created_at DESC",
+            customerId,
+            Timestamp.from(fromInclusive),
+            Timestamp.from(toExclusive)
+        ).map(WalletService::toLedgerEntry);
+    }
+
+    /**
+     * Returns complete wallet ledger history without arbitrary 200-row truncation for LGPD export (AF-014).
+     */
+    public List<LedgerEntry> listAllEntries(long customerId) {
+        return dsl.fetch(
+            "SELECT wl.entry_id, wl.entry_type, wl.amount, wl.currency, wl.idempotency_key, "
+                + "wl.reference_transaction_pk, wl.description, wl.created_at "
+                + "FROM wallet_ledger wl "
+                + "JOIN wallet w ON w.wallet_id = wl.wallet_id "
+                + "WHERE w.customer_id = ? "
+                + "ORDER BY wl.created_at DESC",
+            customerId
+        ).map(WalletService::toLedgerEntry);
     }
 
     private WalletSummary applyLedgerEntry(
@@ -159,37 +181,44 @@ public class WalletService {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new SteveException.BadRequest("Chave de idempotência obrigatória.");
         }
+        String trimmedKey = idempotencyKey.trim();
         WalletSummary wallet = getOrCreateWallet(customerId);
 
-        Record existing = dsl.fetchOne(
-            "SELECT entry_id FROM wallet_ledger WHERE idempotency_key = ?",
-            idempotencyKey.trim()
-        );
-        if (existing != null) {
-            log.info("Idempotent wallet {} skipped for customerId={} key={}", entryType, customerId, idempotencyKey);
-            return getOrCreateWallet(customerId);
-        }
-
-        // Lock wallet row for update to guarantee concurrency consistency
+        // AF-014: Acquire row-level lock BEFORE checking idempotency key to prevent concurrent race.
         Record locked = dsl.fetchOne(
             "SELECT wallet_id, customer_id, balance, currency FROM wallet WHERE wallet_id = ? FOR UPDATE",
             wallet.walletId()
         );
         BigDecimal currentBalance = normalizeAmount(locked.get("balance", BigDecimal.class));
+
+        Record existing = dsl.fetchOne(
+            "SELECT entry_id FROM wallet_ledger WHERE idempotency_key = ?",
+            trimmedKey
+        );
+        if (existing != null) {
+            log.info("Idempotent wallet {} skipped for customerId={} key={}", entryType, customerId, trimmedKey);
+            return new WalletSummary(wallet.walletId(), customerId, currentBalance, DEFAULT_CURRENCY);
+        }
+
         BigDecimal delta = "DEBIT".equals(entryType) ? amount.negate() : amount;
         BigDecimal newBalance = currentBalance.add(delta).setScale(2, RoundingMode.HALF_UP);
 
-        dsl.execute(
-            "INSERT INTO wallet_ledger (wallet_id, entry_type, amount, currency, idempotency_key, "
-                + "reference_transaction_pk, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            wallet.walletId(),
-            entryType,
-            amount,
-            DEFAULT_CURRENCY,
-            idempotencyKey.trim(),
-            referenceTransactionPk,
-            description == null ? entryType : description
-        );
+        try {
+            dsl.execute(
+                "INSERT INTO wallet_ledger (wallet_id, entry_type, amount, currency, idempotency_key, "
+                    + "reference_transaction_pk, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                wallet.walletId(),
+                entryType,
+                amount,
+                DEFAULT_CURRENCY,
+                trimmedKey,
+                referenceTransactionPk,
+                description == null ? entryType : description
+            );
+        } catch (DataIntegrityViolationException dup) {
+            log.info("Concurrent idempotent wallet {} skipped for customerId={} key={}", entryType, customerId, trimmedKey);
+            return new WalletSummary(wallet.walletId(), customerId, currentBalance, DEFAULT_CURRENCY);
+        }
         dsl.execute(
             "UPDATE wallet SET balance = ? WHERE wallet_id = ?",
             newBalance,
@@ -199,6 +228,20 @@ public class WalletService {
         log.info("Applied wallet {} amount={} BRL customerId={} txPk={}",
             entryType, amount, customerId, referenceTransactionPk);
         return new WalletSummary(wallet.walletId(), customerId, newBalance, DEFAULT_CURRENCY);
+    }
+
+    private static LedgerEntry toLedgerEntry(Record rec) {
+        Timestamp ts = rec.get("created_at", Timestamp.class);
+        return new LedgerEntry(
+            rec.get("entry_id", Long.class),
+            rec.get("entry_type", String.class),
+            normalizeAmount(rec.get("amount", BigDecimal.class)),
+            rec.get("currency", String.class),
+            rec.get("idempotency_key", String.class),
+            rec.get("reference_transaction_pk", Integer.class),
+            rec.get("description", String.class),
+            ts == null ? Instant.EPOCH : ts.toInstant()
+        );
     }
 
     public static BigDecimal normalizeAmount(BigDecimal value) {

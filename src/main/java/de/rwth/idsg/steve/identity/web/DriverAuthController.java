@@ -20,10 +20,12 @@ package de.rwth.idsg.steve.identity.web;
 
 import de.rwth.idsg.steve.identity.DriverAuthService;
 import de.rwth.idsg.steve.identity.InMemoryRateLimiter;
+import de.rwth.idsg.steve.tenant.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -38,7 +40,8 @@ import java.time.Duration;
 import java.util.Map;
 
 /**
- * Public driver authentication REST endpoints (/api/v1/auth/**) with per-IP rate limiting (C-02 / AUD-004).
+ * Public driver authentication REST endpoints (/api/v1/auth/**) with per-IP rate limiting across
+ * all public routes (C-02 / AUD-004 / AF-008 / AF-012).
  */
 @RestController
 @RequestMapping(value = "/api/v1/auth", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -48,22 +51,47 @@ public class DriverAuthController {
     private final DriverAuthService authService;
     private final InMemoryRateLimiter rateLimiter = new InMemoryRateLimiter(15, Duration.ofMinutes(1), Clock.systemUTC());
 
-    public record RegisterRequest(@NotBlank @Email String email, @NotBlank String password) {
+    public record RegisterRequest(
+        @NotBlank(message = "Informe o e-mail.")
+        @Email(message = "Informe um endereço de e-mail válido.")
+        @Size(max = 255)
+        String email,
+        @NotBlank(message = "Informe a senha.")
+        @Size(max = 128)
+        String password
+    ) {
     }
 
-    public record TokenRequest(@NotBlank String token) {
+    public record TokenRequest(@NotBlank(message = "Informe o token.") @Size(max = 256) String token) {
     }
 
-    public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {
+    public record LoginRequest(
+        @NotBlank(message = "Informe o e-mail.")
+        @Email(message = "Informe um endereço de e-mail válido.")
+        String email,
+        @NotBlank(message = "Informe a senha.")
+        String password
+    ) {
     }
 
-    public record RefreshRequest(@NotBlank String refreshToken) {
+    public record RefreshRequest(@NotBlank(message = "Informe o refresh token.") @Size(max = 512) String refreshToken) {
     }
 
-    public record ForgotPasswordRequest(@NotBlank @Email String email) {
+    public record ForgotPasswordRequest(
+        @NotBlank(message = "Informe o e-mail.")
+        @Email(message = "Informe um endereço de e-mail válido.")
+        String email
+    ) {
     }
 
-    public record ResetPasswordRequest(@NotBlank String token, @NotBlank String newPassword) {
+    public record ResetPasswordRequest(
+        @NotBlank(message = "Informe o token.")
+        @Size(max = 256)
+        String token,
+        @NotBlank(message = "Informe a nova senha.")
+        @Size(max = 128)
+        String newPassword
+    ) {
     }
 
     @PostMapping("/register")
@@ -73,7 +101,7 @@ public class DriverAuthController {
         if (!rateLimiter.tryAcquire("reg:" + clientKey(request))) {
             return tooManyRequests();
         }
-        var result = authService.register(req.email(), req.password(), 1L);
+        var result = authService.register(req.email(), req.password(), TenantContext.getTenantId());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
             "accountId", result.accountId(),
             "message", "Cadastro criado. Verifique seu e-mail para ativar a conta."
@@ -81,7 +109,12 @@ public class DriverAuthController {
     }
 
     @PostMapping("/verify-email")
-    public ResponseEntity<Map<String, String>> verifyEmail(@Valid @RequestBody TokenRequest req) {
+    public ResponseEntity<?> verifyEmail(
+            HttpServletRequest request,
+            @Valid @RequestBody TokenRequest req) {
+        if (!rateLimiter.tryAcquire("verify:" + clientKey(request))) {
+            return tooManyRequests();
+        }
         authService.verifyEmail(req.token());
         return ResponseEntity.ok(Map.of("message", "E-mail verificado com sucesso."));
     }
@@ -97,7 +130,12 @@ public class DriverAuthController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<DriverAuthService.TokenPair> refresh(@Valid @RequestBody RefreshRequest req) {
+    public ResponseEntity<?> refresh(
+            HttpServletRequest request,
+            @Valid @RequestBody RefreshRequest req) {
+        if (!rateLimiter.tryAcquire("refresh:" + clientKey(request))) {
+            return tooManyRequests();
+        }
         return ResponseEntity.ok(authService.refresh(req.refreshToken()));
     }
 
@@ -120,20 +158,28 @@ public class DriverAuthController {
         ));
     }
 
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(
+            HttpServletRequest request,
+            @Valid @RequestBody ResetPasswordRequest req) {
+        if (!rateLimiter.tryAcquire("reset:" + clientKey(request))) {
+            return tooManyRequests();
+        }
+        authService.resetPassword(req.token(), req.newPassword());
+        return ResponseEntity.ok(Map.of("message", "Senha redefinida com sucesso."));
+    }
+
     private static String clientKey(HttpServletRequest request) {
         return request == null || request.getRemoteAddr() == null ? "unknown" : request.getRemoteAddr();
     }
 
     private static ResponseEntity<Map<String, Object>> tooManyRequests() {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+            "type", "https://projetoev.local/problems/429",
+            "title", "Too Many Requests",
             "status", 429,
+            "detail", "Muitas tentativas em sequência. Aguarde um minuto e tente novamente.",
             "message", "Muitas tentativas em sequência. Aguarde um minuto e tente novamente."
         ));
-    }
-
-    @PostMapping("/reset-password")
-    public ResponseEntity<Map<String, String>> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
-        authService.resetPassword(req.token(), req.newPassword());
-        return ResponseEntity.ok(Map.of("message", "Senha redefinida com sucesso."));
     }
 }
