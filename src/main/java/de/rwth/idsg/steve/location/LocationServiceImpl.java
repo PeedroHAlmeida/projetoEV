@@ -20,6 +20,7 @@ package de.rwth.idsg.steve.location;
 
 import de.rwth.idsg.steve.SteveException;
 import de.rwth.idsg.steve.identity.CurrentUser;
+import de.rwth.idsg.steve.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -31,7 +32,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Default implementation of {@link LocationService} (C-04).
+ * Default implementation of {@link LocationService} with strict multi-tenant ownership checks (C-04 / AF-004).
  */
 @Slf4j
 @Service
@@ -64,6 +65,7 @@ public class LocationServiceImpl implements LocationService {
         long id = locationRepository.insertOperator(tenantId, clean);
         log.info("Operator created: operatorId={}, tenantId={}", id, tenantId);
         return locationRepository.findOperatorById(id)
+            .filter(op -> op.tenantId() == tenantId)
             .orElseThrow(() -> new SteveException("Falha ao recuperar operador criado."));
     }
 
@@ -73,37 +75,51 @@ public class LocationServiceImpl implements LocationService {
     }
 
     @Override
+    public List<OperatorDto> listOperatorsPage(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        return locationRepository.findOperatorsPage(currentTenantId(), safePage * safeSize, safeSize);
+    }
+
+    @Override
+    public long countOperators() {
+        return locationRepository.countOperators(currentTenantId());
+    }
+
+    @Override
     public Optional<OperatorDto> findOperator(long operatorId) {
-        return locationRepository.findOperatorById(operatorId);
+        long tenantId = currentTenantId();
+        return locationRepository.findOperatorById(operatorId)
+            .filter(op -> op.tenantId() == tenantId);
     }
 
     @Override
     @PreAuthorize("hasAnyAuthority('ADMIN', 'OPERADOR')")
     public LocationDto createLocation(CreateLocationRequest request) {
         CreateLocationRequest clean = validateLocationRequest(request);
-        if (locationRepository.findOperatorById(clean.operatorId()).isEmpty()) {
+        long tenantId = currentTenantId();
+        if (findOperator(clean.operatorId()).isEmpty()) {
             throw new SteveException.NotFound("Operador não encontrado: " + clean.operatorId());
         }
-        long tenantId = currentTenantId();
         long id = locationRepository.insertLocation(tenantId, clean);
         log.info("Location created: locationId={}, operatorId={}, tenantId={}", id, clean.operatorId(), tenantId);
-        return locationRepository.findLocationById(id)
+        return findLocation(id)
             .orElseThrow(() -> new SteveException("Falha ao recuperar local criado."));
     }
 
     @Override
     @PreAuthorize("hasAnyAuthority('ADMIN', 'OPERADOR')")
     public LocationDto updateLocation(long locationId, CreateLocationRequest request) {
-        if (locationRepository.findLocationById(locationId).isEmpty()) {
+        if (findLocation(locationId).isEmpty()) {
             throw new SteveException.NotFound("Local não encontrado: " + locationId);
         }
         CreateLocationRequest clean = validateLocationRequest(request);
-        if (locationRepository.findOperatorById(clean.operatorId()).isEmpty()) {
+        if (findOperator(clean.operatorId()).isEmpty()) {
             throw new SteveException.NotFound("Operador não encontrado: " + clean.operatorId());
         }
         locationRepository.updateLocation(locationId, clean);
-        log.info("Location updated: locationId={}", locationId);
-        return locationRepository.findLocationById(locationId)
+        log.info("Location updated: locationId={}, tenantId={}", locationId, currentTenantId());
+        return findLocation(locationId)
             .orElseThrow(() -> new SteveException("Falha ao recuperar local atualizado."));
     }
 
@@ -113,8 +129,22 @@ public class LocationServiceImpl implements LocationService {
     }
 
     @Override
+    public List<LocationDto> listLocationsPage(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        return locationRepository.findLocationsPage(currentTenantId(), safePage * safeSize, safeSize);
+    }
+
+    @Override
+    public long countLocations() {
+        return locationRepository.countLocations(currentTenantId());
+    }
+
+    @Override
     public Optional<LocationDto> findLocation(long locationId) {
-        return locationRepository.findLocationById(locationId);
+        long tenantId = currentTenantId();
+        return locationRepository.findLocationById(locationId)
+            .filter(loc -> loc.tenantId() == tenantId);
     }
 
     @Override
@@ -124,7 +154,8 @@ public class LocationServiceImpl implements LocationService {
             throw new SteveException.BadRequest("Identificador da estação (chargeBoxId) é obrigatório.");
         }
         String cleanChargeBoxId = chargeBoxId.trim();
-        if (locationRepository.findLocationById(locationId).isEmpty()) {
+        long tenantId = currentTenantId();
+        if (findLocation(locationId).isEmpty()) {
             throw new SteveException.NotFound("Local não encontrado: " + locationId);
         }
         if (!locationRepository.chargeBoxExists(cleanChargeBoxId)) {
@@ -140,8 +171,9 @@ public class LocationServiceImpl implements LocationService {
                     + ". Desvincule antes de mover para outro local."
             );
         }
-        locationRepository.insertChargeBoxAssignment(currentTenantId(), locationId, cleanChargeBoxId);
-        log.info("ChargeBox assigned to location: chargeBoxId={}, locationId={}", cleanChargeBoxId, locationId);
+        locationRepository.insertChargeBoxAssignment(tenantId, locationId, cleanChargeBoxId);
+        log.info("ChargeBox assigned to location: chargeBoxId={}, locationId={}, tenantId={}",
+            cleanChargeBoxId, locationId, tenantId);
     }
 
     @Override
@@ -150,8 +182,13 @@ public class LocationServiceImpl implements LocationService {
         if (StringUtils.isBlank(chargeBoxId)) {
             throw new SteveException.BadRequest("Identificador da estação (chargeBoxId) é obrigatório.");
         }
-        locationRepository.deleteChargeBoxAssignment(chargeBoxId.trim());
-        log.info("ChargeBox unassigned from location: chargeBoxId={}", chargeBoxId.trim());
+        String clean = chargeBoxId.trim();
+        Optional<Long> assignedLocationId = locationRepository.findAssignedLocationId(clean);
+        if (assignedLocationId.isPresent() && findLocation(assignedLocationId.get()).isEmpty()) {
+            throw new SteveException.NotFound("Estação não encontrada no tenant atual.");
+        }
+        locationRepository.deleteChargeBoxAssignment(clean);
+        log.info("ChargeBox unassigned from location: chargeBoxId={}, tenantId={}", clean, currentTenantId());
     }
 
     @Override
@@ -159,12 +196,17 @@ public class LocationServiceImpl implements LocationService {
         if (StringUtils.isBlank(chargeBoxId)) {
             return Optional.empty();
         }
+        long tenantId = currentTenantId();
         return locationRepository.findAssignedLocationId(chargeBoxId.trim())
-            .flatMap(locationRepository::findLocationById);
+            .flatMap(locationRepository::findLocationById)
+            .filter(loc -> loc.tenantId() == tenantId);
     }
 
     @Override
     public List<String> listChargeBoxesByLocation(long locationId) {
+        if (findLocation(locationId).isEmpty()) {
+            return List.of();
+        }
         return locationRepository.findChargeBoxIdsByLocation(locationId);
     }
 
@@ -213,6 +255,6 @@ public class LocationServiceImpl implements LocationService {
     private static long currentTenantId() {
         return CurrentUser.get()
             .map(CurrentUser.AuthenticatedPrincipal::tenantId)
-            .orElse(CurrentUser.DEFAULT_TENANT_ID);
+            .orElseGet(TenantContext::getTenantId);
     }
 }

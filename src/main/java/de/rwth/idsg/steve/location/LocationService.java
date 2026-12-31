@@ -18,6 +18,13 @@
  */
 package de.rwth.idsg.steve.location;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +38,10 @@ public interface LocationService {
 
     List<OperatorDto> listOperators();
 
+    List<OperatorDto> listOperatorsPage(int page, int size);
+
+    long countOperators();
+
     Optional<OperatorDto> findOperator(long operatorId);
 
     LocationDto createLocation(CreateLocationRequest request);
@@ -38,6 +49,10 @@ public interface LocationService {
     LocationDto updateLocation(long locationId, CreateLocationRequest request);
 
     List<LocationDto> listLocations();
+
+    List<LocationDto> listLocationsPage(int page, int size);
+
+    long countLocations();
 
     Optional<LocationDto> findLocation(long locationId);
 
@@ -65,8 +80,14 @@ public interface LocationService {
     }
 
     record CreateOperatorRequest(
+        @NotBlank(message = "Razão social é obrigatória.")
+        @Size(max = 255, message = "Razão social deve ter no máximo 255 caracteres.")
         String legalName,
+        @NotBlank(message = "Nome fantasia é obrigatório.")
+        @Size(max = 255, message = "Nome fantasia deve ter no máximo 255 caracteres.")
         String tradeName,
+        @NotBlank(message = "Documento fiscal (CPF/CNPJ) é obrigatório.")
+        @Size(max = 32, message = "Documento fiscal inválido.")
         String taxId
     ) {
     }
@@ -86,12 +107,24 @@ public interface LocationService {
     }
 
     record CreateLocationRequest(
+        @Positive(message = "Operador inválido.")
         long operatorId,
+        @NotBlank(message = "Nome do local é obrigatório.")
+        @Size(max = 255, message = "Nome do local deve ter no máximo 255 caracteres.")
         String name,
+        @NotNull(message = "Latitude é obrigatória.")
+        @DecimalMin(value = "-90", message = "Latitude deve estar entre -90 e 90.")
+        @DecimalMax(value = "90", message = "Latitude deve estar entre -90 e 90.")
         BigDecimal latitude,
+        @NotNull(message = "Longitude é obrigatória.")
+        @DecimalMin(value = "-180", message = "Longitude deve estar entre -180 e 180.")
+        @DecimalMax(value = "180", message = "Longitude deve estar entre -180 e 180.")
         BigDecimal longitude,
+        @Size(max = 128, message = "Horário de funcionamento deve ter no máximo 128 caracteres.")
         String openingHours,
         AccessType accessType,
+        @DecimalMin(value = "0.01", message = "Potência máxima deve ser maior que zero.")
+        @DecimalMax(value = "100000", message = "Potência máxima excede o limite permitido.")
         BigDecimal maxPowerKw
     ) {
     }

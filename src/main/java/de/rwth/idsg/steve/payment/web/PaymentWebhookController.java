@@ -18,6 +18,7 @@
  */
 package de.rwth.idsg.steve.payment.web;
 
+import de.rwth.idsg.steve.SteveException;
 import de.rwth.idsg.steve.payment.PaymentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -34,9 +35,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
 
 /**
- * Payment gateway webhook receiver (/api/v1/payments/webhooks/{gateway}) (C-07).
+ * Payment gateway webhook receiver (/api/v1/payments/webhooks/{gateway}) (C-07 / AF-005).
  *
- * <p>Secured by HMAC-SHA256 signature verification and idempotency key deduplication.</p>
+ * <p>Verifies gateway identity and HMAC-SHA256 signature on raw payload BEFORE JSON parsing.</p>
  */
 @RestController
 @RequestMapping(value = "/api/v1/payments/webhooks", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -50,19 +51,32 @@ public class PaymentWebhookController {
     public ResponseEntity<Map<String, Object>> receiveWebhook(
             @PathVariable String gateway,
             @RequestHeader(value = "X-Webhook-Signature", required = false) String signature,
-            @RequestBody String rawPayload) throws Exception {
+            @RequestBody(required = false) String rawPayload) {
 
-        JsonNode json = objectMapper.readTree(rawPayload);
+        String body = rawPayload == null ? "" : rawPayload;
+        // AF-005: Always validate gateway + HMAC BEFORE JSON deserialization
+        String normalizedGateway = paymentService.verifyGatewayAndSignature(gateway, body, signature);
+
+        JsonNode json;
+        try {
+            json = objectMapper.readTree(body);
+        } catch (Exception ex) {
+            throw new SteveException.BadRequest("Payload JSON do webhook inválido.");
+        }
+        if (json == null || !json.isObject()) {
+            throw new SteveException.BadRequest("Payload JSON do webhook inválido.");
+        }
+
         String eventId = json.path("eventId").asText("");
         String paymentId = json.path("paymentId").asText("");
         String eventType = json.path("eventType").asText("");
 
         boolean processed = paymentService.processWebhook(
-            gateway,
+            normalizedGateway,
             eventId,
             paymentId,
             eventType,
-            rawPayload,
+            body,
             signature
         );
 
