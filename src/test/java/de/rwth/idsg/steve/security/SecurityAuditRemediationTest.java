@@ -85,7 +85,7 @@ class SecurityAuditRemediationTest {
     @Test
     void aud002StartupValidatorBlocksProdWithWeakAdminOrDevOnlySecrets() {
         String strongPass = "ProdAdmin#2026Strong";
-        String strongSecret = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8";
+        String strongSecret = "unit-test-strong-key-".repeat(2);
 
         // Weak admin password rejected in prod
         assertThatThrownBy(() -> StartupSecurityValidator.validateForProfiles(
